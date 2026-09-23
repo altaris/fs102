@@ -8,7 +8,16 @@
 static const int PRIMES[] = {3,   5,   7,   11,  13,  17,  19,  23,  29,  31,  37,  41,  43,  47,  53,  59,  61,  67,
                              71,  73,  79,  83,  89,  97,  101, 103, 107, 109, 113, 127, 131, 137, 139, 149, 151, 157,
                              163, 167, 173, 179, 181, 191, 193, 197, 199, 211, 223, 227, 229, 233, 239, 241, 251};
-static const int NUM_PRIMES = sizeof(PRIMES) / sizeof(PRIMES[0]);
+#define NUM_PRIMES ((int)(sizeof(PRIMES) / sizeof(PRIMES[0])))
+#define MAX_PRIME 251
+
+/**
+ * Square roots of -r modulo PRIMES[i], precomputed by init_roots():
+ * ROOTS[i][r][0 .. NUM_ROOTS[i][r] - 1] are the b in [0, p) with
+ * b^2 + r = 0 mod p, in increasing order. An odd prime has at most 2.
+ */
+static uint8_t ROOTS[NUM_PRIMES][MAX_PRIME][2];
+static uint8_t NUM_ROOTS[NUM_PRIMES][MAX_PRIME];
 
 typedef struct
 {
@@ -45,6 +54,22 @@ static inline uint64_t gcd_3(uint64_t a, uint64_t b, uint64_t c)
     if (a == 1 || b == 1 || c == 1)
         return 1;
     return gcd_2(gcd_2(a, b), c);
+}
+
+/**
+ * @brief Fill ROOTS and NUM_ROOTS. Must be called once before stage_1().
+ */
+static void init_roots(void)
+{
+    for (int i = 0; i < NUM_PRIMES; ++i)
+    {
+        int p = PRIMES[i];
+        for (int b = 0; b < p; ++b)
+        {
+            int r = (p - (b * b) % p) % p; // b^2 + r = 0 mod p
+            ROOTS[i][r][NUM_ROOTS[i][r]++] = (uint8_t)b;
+        }
+    }
 }
 
 /**
@@ -97,10 +122,11 @@ static inline bool is_asymmetric(Form f)
  * @brief Stage 1: fast small-prime witness filter.
  *
  * @param d Discriminant magnitude (form discriminant is delta = -d).
+ * @param residues residues[i] = d mod PRIMES[i].
  * @param f Output: primitive asymmetric reduced witness form, if found.
  * @return true if a witness was found, i.e. d is not FS.
  */
-static inline bool stage_1(uint64_t d, Form *f)
+static inline bool stage_1(uint64_t d, const int *residues, Form *f)
 {
     Form tmp; // scratchpad form
     for (int i = 0; i < NUM_PRIMES; ++i)
@@ -109,22 +135,21 @@ static inline bool stage_1(uint64_t d, Form *f)
         int64_t p = PRIMES[i];
         if (d <= (uint64_t)(4 * p))
             continue;
-        for (int64_t b_cand = 0; b_cand < p; ++b_cand)
+        // Candidates b with b^2 + d = 0 mod p, looked up instead of searched
+        int r = residues[i];
+        for (int k = 0; k < NUM_ROOTS[i][r]; ++k)
         {
-            if ((b_cand * b_cand + d) % p == 0)
+            tmp.a = p;
+            tmp.b = ROOTS[i][r][k];
+            if (((tmp.b ^ d) & 1) != 0) // b and d don't have same parity
+                tmp.b += p;
+            tmp.c = (tmp.b * tmp.b + (int64_t)d) / (4 * p);
+            reduce(&tmp);
+            uint64_t abs_b = (tmp.b < 0) ? -tmp.b : tmp.b;
+            if (is_asymmetric(tmp) && gcd_3(tmp.a, abs_b, tmp.c) == 1)
             {
-                tmp.a = p;
-                tmp.b = b_cand;
-                if (((tmp.b ^ d) & 1) != 0) // b and d don't have same parity
-                    tmp.b += p;
-                tmp.c = (tmp.b * tmp.b + (int64_t)d) / (4 * p);
-                reduce(&tmp);
-                uint64_t abs_b = (tmp.b < 0) ? -tmp.b : tmp.b;
-                if (is_asymmetric(tmp) && gcd_3(tmp.a, abs_b, tmp.c) == 1)
-                {
-                    *f = tmp;
-                    return true;
-                }
+                *f = tmp;
+                return true;
             }
         }
     }
@@ -176,7 +201,6 @@ int main(int argc, char *argv[])
 
     uint64_t d_start = strtoull(argv[1], NULL, 10);
     uint64_t d_end = strtoull(argv[2], NULL, 10);
-
     // "round up" d_start to next valid discriminant magnitude
     // i.e. number = 0, 3 mod 4
     if (d_start % 4 == 1)
@@ -184,11 +208,18 @@ int main(int argc, char *argv[])
     else if (d_start % 4 == 2)
         d_start += 1;
 
+    init_roots();
+
+    // residues[i] = d mod PRIMES[i], updated incrementally as d advances
+    int residues[NUM_PRIMES];
+    for (int i = 0; i < NUM_PRIMES; ++i)
+        residues[i] = (int)(d_start % PRIMES[i]);
+
     // Valid magnitudes alternate between 3 mod 4 and 0 mod 4: step +1, then +3
-    for (uint64_t d = d_start; d <= d_end; d += (d % 4 == 3) ? 1 : 3)
+    for (uint64_t d = d_start; d <= d_end;)
     {
         Form witness;
-        if (stage_1(d, &witness) || stage_2(d, &witness))
+        if (stage_1(d, residues, &witness) || stage_2(d, &witness))
         {
             // Compile with -DPRINT_WITNESS to also print the witness form of
             // non-FS discriminants
@@ -203,6 +234,15 @@ int main(int argc, char *argv[])
             // FS discriminants are rare: flush so the caller sees them right
             // away instead of when the (pipe) buffer fills up
             fflush(stdout);
+        }
+
+        int step = (d % 4 == 3) ? 1 : 3;
+        d += step;
+        for (int i = 0; i < NUM_PRIMES; ++i)
+        {
+            residues[i] += step; // step <= 3 <= p: one wrap is enough
+            if (residues[i] >= PRIMES[i])
+                residues[i] -= PRIMES[i];
         }
     }
 
