@@ -208,18 +208,26 @@ int main(int argc, char *argv[])
     else if (d_start % 4 == 2)
         d_start += 1;
 
+    // Compile with -DNO_STAGE_1 to bypass stage 1 entirely and prove or
+    // disprove every d with stage 2 alone
+#ifndef NO_STAGE_1
     init_roots();
-
     // residues[i] = d mod PRIMES[i], updated incrementally as d advances
     int residues[NUM_PRIMES];
     for (int i = 0; i < NUM_PRIMES; ++i)
         residues[i] = (int)(d_start % PRIMES[i]);
+#endif
 
     // Valid magnitudes alternate between 3 mod 4 and 0 mod 4: step +1, then +3
     for (uint64_t d = d_start; d <= d_end;)
     {
         Form witness;
-        if (stage_1(d, residues, &witness) || stage_2(d, &witness))
+#ifdef NO_STAGE_1
+        bool has_witness = stage_2(d, &witness);
+#else
+        bool has_witness = stage_1(d, residues, &witness) || stage_2(d, &witness);
+#endif
+        if (has_witness)
         {
             // Compile with -DPRINT_WITNESS to also print the witness form of
             // non-FS discriminants
@@ -238,12 +246,14 @@ int main(int argc, char *argv[])
 
         int step = (d % 4 == 3) ? 1 : 3;
         d += step;
+#ifndef NO_STAGE_1
         for (int i = 0; i < NUM_PRIMES; ++i)
         {
             residues[i] += step; // step <= 3 <= p: one wrap is enough
             if (residues[i] >= PRIMES[i])
                 residues[i] -= PRIMES[i];
         }
+#endif
     }
 
     return 0;
