@@ -18,8 +18,9 @@ def job(
 ) -> tuple[int, int, list[int]]:
     """Invoke the worker binary on the chunk [d_start, d_end].
 
-    The binary's stdout is streamed line by line to a temporary file, and FS
-    discriminants (lines with no witness form) are reported as they come.
+    The binary prints one FS discriminant per line. Its stdout is streamed
+    line by line to a temporary file, and the FS discriminants are reported
+    as they come.
     The temporary file is renamed to output_file only once the binary
     succeeds, so an existing output_file means the chunk is complete. If the
     binary wrote nothing, the temporary file is removed instead, to not
@@ -39,11 +40,9 @@ def job(
         assert worker.stdout is not None  # noqa: S101 (stdout=PIPE)
         for line in worker.stdout:
             out_f.write(line)
-            fields = line.split()
-            if len(fields) == 1:
-                d = int(fields[0])
-                fs_discriminants.append(d)
-                click.echo(f"FS discriminant found: {d}")
+            d = int(line)
+            fs_discriminants.append(d)
+            click.echo(f"FS discriminant found: {d}")
     if worker.returncode != 0:
         click.echo(
             f"\n[ERROR] Worker failed on range [{d_start}, {d_end}]",

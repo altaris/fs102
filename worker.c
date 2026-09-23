@@ -19,6 +19,26 @@ static const int PRIMES[] = {3,   5,   7,   11,  13,  17,  19,  23,  29,  31,  3
 static uint8_t ROOTS[NUM_PRIMES][MAX_PRIME][2];
 static uint8_t NUM_ROOTS[NUM_PRIMES][MAX_PRIME];
 
+/**
+ * For d > 4p^2, stage 1's witness search at p reduces to "is -d a nonzero
+ * square mod p": with b a root, parity-matched to d and moved into (-p, p],
+ * the form (p, b, (b^2 + d) / 4p) is already reduced (c > p since d > 4p^2)
+ * and primitive (p prime, 0 < |b| < p), so it is a witness iff b != 0. Above
+ * FAST_D_MIN this holds for all PRIMES.
+ */
+#define FAST_D_MIN ((uint64_t)4 * MAX_PRIME * MAX_PRIME + 1)
+
+/**
+ * Wheel over the first WHEEL_PRIMES primes, precomputed by init_wheel():
+ * WHEEL_OFFSETS[0 .. NUM_WHEEL_OFFSETS - 1] are the k in [0, WHEEL_SIZE) with
+ * k = 0, 3 mod 4 and -k a zero or non-square mod each wheel prime. Any other
+ * d >= FAST_D_MIN has a witness at a wheel prime, so it can be skipped.
+ */
+#define WHEEL_PRIMES 7 // 3 .. 17: WHEEL_SIZE = 19399380, 0.94% of d kept
+static uint64_t WHEEL_SIZE;
+static uint32_t *WHEEL_OFFSETS;
+static int NUM_WHEEL_OFFSETS;
+
 typedef struct
 {
     int64_t a, b, c;
@@ -73,6 +93,59 @@ static void init_roots(void)
 }
 
 /**
+ * @brief Check whether -d is a nonzero square mod one of PRIMES[i_from .. i_to - 1].
+ *
+ * For d >= FAST_D_MIN, this is exactly whether stage 1 finds a witness at
+ * one of these primes.
+ */
+static inline bool has_nonzero_root(uint64_t d, int i_from, int i_to)
+{
+    for (int i = i_from; i < i_to; ++i)
+    {
+        int r = (int)(d % PRIMES[i]);
+        if (r != 0 && NUM_ROOTS[i][r] > 0)
+            return true;
+    }
+    return false;
+}
+
+/**
+ * @brief Fill WHEEL_SIZE, WHEEL_OFFSETS and NUM_WHEEL_OFFSETS.
+ *
+ * Must be called once, after init_roots() and before scan_wheel().
+ */
+static void init_wheel(void)
+{
+    WHEEL_SIZE = 4;
+    for (int i = 0; i < WHEEL_PRIMES; ++i)
+        WHEEL_SIZE *= PRIMES[i];
+
+    // Two passes, count then fill, to only allocate the kept offsets
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        if (pass == 1)
+        {
+            WHEEL_OFFSETS = malloc(NUM_WHEEL_OFFSETS * sizeof(*WHEEL_OFFSETS));
+            if (WHEEL_OFFSETS == NULL)
+            {
+                fprintf(stderr, "Out of memory\n");
+                exit(1);
+            }
+            NUM_WHEEL_OFFSETS = 0;
+        }
+        for (uint64_t o = 0; o < WHEEL_SIZE; ++o)
+        {
+            if ((o % 4 == 0 || o % 4 == 3) && !has_nonzero_root(o, 0, WHEEL_PRIMES))
+            {
+                if (pass == 1)
+                    WHEEL_OFFSETS[NUM_WHEEL_OFFSETS] = (uint32_t)o;
+                ++NUM_WHEEL_OFFSETS;
+            }
+        }
+    }
+}
+
+/**
  * @brief Pure Gauß reduction operator.
  *
  * Reduces the binary quadratic form f = (a, b, c) in place to its unique
@@ -119,24 +192,23 @@ static inline bool is_asymmetric(Form f)
 }
 
 /**
- * @brief Stage 1: fast small-prime witness filter.
+ * @brief Stage 1: fast small-prime witness filter, for d < FAST_D_MIN.
+ *
+ * Larger d use has_nonzero_root() instead, see FAST_D_MIN.
  *
  * @param d Discriminant magnitude (form discriminant is delta = -d).
- * @param residues residues[i] = d mod PRIMES[i].
- * @param f Output: primitive asymmetric reduced witness form, if found.
  * @return true if a witness was found, i.e. d is not FS.
  */
-static inline bool stage_1(uint64_t d, const int *residues, Form *f)
+static inline bool stage_1(uint64_t d)
 {
     Form tmp; // scratchpad form
     for (int i = 0; i < NUM_PRIMES; ++i)
     {
-        // Kept apart from tmp.a, which reduce() overwrites
         int64_t p = PRIMES[i];
         if (d <= (uint64_t)(4 * p))
             continue;
         // Candidates b with b^2 + d = 0 mod p, looked up instead of searched
-        int r = residues[i];
+        int r = (int)(d % p);
         for (int k = 0; k < NUM_ROOTS[i][r]; ++k)
         {
             tmp.a = p;
@@ -147,10 +219,7 @@ static inline bool stage_1(uint64_t d, const int *residues, Form *f)
             reduce(&tmp);
             uint64_t abs_b = (tmp.b < 0) ? -tmp.b : tmp.b;
             if (is_asymmetric(tmp) && gcd_3(tmp.a, abs_b, tmp.c) == 1)
-            {
-                *f = tmp;
                 return true;
-            }
         }
     }
     return false;
@@ -163,11 +232,10 @@ static inline bool stage_1(uint64_t d, const int *residues, Form *f)
  * asymmetric one.
  *
  * @param d Discriminant magnitude (form discriminant is -d).
- * @param f Output: primitive asymmetric reduced witness form, if found.
  * @return true if a witness was found, i.e. d is not FS; false if d is
  *         proven FS.
  */
-static inline bool stage_2(uint64_t d, Form *f)
+static inline bool stage_2(uint64_t d)
 {
     uint64_t max_a = (uint64_t)sqrt((double)d / 3.0);
     for (uint64_t a = 2; a <= max_a; ++a)
@@ -179,16 +247,61 @@ static inline bool stage_2(uint64_t d, Form *f)
             {
                 uint64_t c = num / (4 * a);
                 if (c > a && gcd_3(a, b, c) == 1)
-                {
-                    f->a = a;
-                    f->b = b;
-                    f->c = c;
                     return true;
-                }
             }
         }
     }
     return false;
+}
+
+/**
+ * @brief Print an FS discriminant.
+ *
+ * FS discriminants are rare: flush so the caller sees them right away instead
+ * of when the (pipe) buffer fills up.
+ */
+static void print_fs(uint64_t d)
+{
+    printf("%" PRIu64 "\n", d);
+    fflush(stdout);
+}
+
+/**
+ * @brief Print the FS discriminants in [d_start, d_end], for d < FAST_D_MIN.
+ *
+ * Runs stage 1 and 2 on every valid d.
+ *
+ * @param d_start Must be 0 or 3 mod 4.
+ */
+static void scan_small(uint64_t d_start, uint64_t d_end)
+{
+    // Valid magnitudes alternate between 3 mod 4 and 0 mod 4: step +1, then +3
+    for (uint64_t d = d_start; d <= d_end; d += (d % 4 == 3) ? 1 : 3)
+        if (!stage_1(d) && !stage_2(d))
+            print_fs(d);
+}
+
+/**
+ * @brief Print the FS discriminants in [d_start, d_end], for d >= FAST_D_MIN.
+ *
+ * Only visits the d that the wheel primes cannot rule out, and checks them
+ * against the remaining primes before running stage 2.
+ */
+static void scan_wheel(uint64_t d_start, uint64_t d_end)
+{
+    for (uint64_t base = d_start - d_start % WHEEL_SIZE; base <= d_end; base += WHEEL_SIZE)
+    {
+        for (int k = 0; k < NUM_WHEEL_OFFSETS; ++k)
+        {
+            uint64_t d = base + WHEEL_OFFSETS[k];
+            if (d < d_start)
+                continue;
+            if (d > d_end)
+                return;
+            if (!has_nonzero_root(d, WHEEL_PRIMES, NUM_PRIMES) && !stage_2(d))
+                print_fs(d);
+        }
+    }
 }
 
 int main(int argc, char *argv[])
@@ -208,53 +321,11 @@ int main(int argc, char *argv[])
     else if (d_start % 4 == 2)
         d_start += 1;
 
-    // Compile with -DNO_STAGE_1 to bypass stage 1 entirely and prove or
-    // disprove every d with stage 2 alone
-#ifndef NO_STAGE_1
     init_roots();
-    // residues[i] = d mod PRIMES[i], updated incrementally as d advances
-    int residues[NUM_PRIMES];
-    for (int i = 0; i < NUM_PRIMES; ++i)
-        residues[i] = (int)(d_start % PRIMES[i]);
-#endif
-
-    // Valid magnitudes alternate between 3 mod 4 and 0 mod 4: step +1, then +3
-    for (uint64_t d = d_start; d <= d_end;)
-    {
-        Form witness;
-#ifdef NO_STAGE_1
-        bool has_witness = stage_2(d, &witness);
-#else
-        bool has_witness = stage_1(d, residues, &witness) || stage_2(d, &witness);
-#endif
-        if (has_witness)
-        {
-            // Compile with -DPRINT_WITNESS to also print the witness form of
-            // non-FS discriminants
-#ifdef PRINT_WITNESS
-            printf("%" PRIu64, d);
-            printf(" %" PRId64 " %" PRId64 " %" PRId64 "\n", witness.a, witness.b, witness.c);
-#endif
-        }
-        else
-        {
-            printf("%" PRIu64 "\n", d);
-            // FS discriminants are rare: flush so the caller sees them right
-            // away instead of when the (pipe) buffer fills up
-            fflush(stdout);
-        }
-
-        int step = (d % 4 == 3) ? 1 : 3;
-        d += step;
-#ifndef NO_STAGE_1
-        for (int i = 0; i < NUM_PRIMES; ++i)
-        {
-            residues[i] += step; // step <= 3 <= p: one wrap is enough
-            if (residues[i] >= PRIMES[i])
-                residues[i] -= PRIMES[i];
-        }
-#endif
-    }
+    init_wheel();
+    scan_small(d_start, (d_end < FAST_D_MIN) ? d_end : FAST_D_MIN - 1);
+    if (d_end >= FAST_D_MIN)
+        scan_wheel((d_start > FAST_D_MIN) ? d_start : FAST_D_MIN, d_end);
 
     return 0;
 }
