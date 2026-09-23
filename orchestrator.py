@@ -14,32 +14,22 @@ CHUNK_SIZE = 10**9  # Discriminants per chunk
 
 
 def job(
-    binary_path: str, d_start: int, d_end: int, output_file: Path
+    binary_path: str, d_start: int, d_end: int
 ) -> tuple[int, int, list[int]]:
     """Invoke the worker binary on the chunk [d_start, d_end].
 
-    The binary prints one FS discriminant per line. Its stdout is streamed
-    line by line to a temporary file, and the FS discriminants are reported
-    as they come.
-    The temporary file is renamed to output_file only once the binary
-    succeeds, so an existing output_file means the chunk is complete. If the
-    binary wrote nothing, the temporary file is removed instead, to not
-    clutter the output directory (the done intervals still record the chunk).
+    The binary prints one FS discriminant per line, which are reported as
+    they come.
 
-    Returns (d_start, d_end, survivors).
+    Returns (d_start, d_end, fs_discriminants).
     """
     cmd = [binary_path, str(d_start), str(d_end)]
     fs_discriminants = []
-    tmp_file = output_file.with_suffix(".tmp")
-    with (
-        tmp_file.open("w") as out_f,
-        subprocess.Popen(  # noqa: S603
-            cmd, stdout=subprocess.PIPE, text=True
-        ) as worker,
-    ):
+    with subprocess.Popen(  # noqa: S603
+        cmd, stdout=subprocess.PIPE, text=True
+    ) as worker:
         assert worker.stdout is not None  # noqa: S101 (stdout=PIPE)
         for line in worker.stdout:
-            out_f.write(line)
             d = int(line)
             fs_discriminants.append(d)
             click.echo(f"FS discriminant found: {d}")
@@ -49,10 +39,6 @@ def job(
             err=True,
         )
         raise subprocess.CalledProcessError(worker.returncode, cmd)
-    if tmp_file.stat().st_size == 0:
-        tmp_file.unlink()
-    else:
-        tmp_file.replace(output_file)
     return (d_start, d_end, fs_discriminants)
 
 
@@ -74,20 +60,11 @@ def covered_length(
 
 
 def todo_chunk_intervals(
-    start: int,
-    end: int,
-    chunks_dir: Path,
-    done_intervals: list[tuple[int, int]],
+    start: int, end: int, done_intervals: list[tuple[int, int]]
 ) -> Iterator[tuple[int, int]]:
-    """Yield the chunks of [start, end) that still need to be run.
-
-    A chunk is skipped if it has an output file or is fully covered by the
-    done intervals.
-    """
+    """Yield the chunks of [start, end) not fully covered by done_intervals."""
     for cs, ce in chunk_intervals(start, end):
-        has_output = (chunks_dir / f"{cs}_{ce}.txt").exists()
-        is_done = covered_length(done_intervals, cs, ce + 1) == ce + 1 - cs
-        if not (has_output or is_done):
+        if covered_length(done_intervals, cs, ce + 1) < ce + 1 - cs:
             yield (cs, ce)
 
 
@@ -173,8 +150,6 @@ def main(
 
     done_file = output_dir / "done.txt"
     results_file = output_dir / "result.txt"
-    chunks_dir = output_dir / "chunks"
-    chunks_dir.mkdir(parents=True, exist_ok=True)
 
     done_intervals = load_intervals(done_file)
 
@@ -192,10 +167,8 @@ def main(
     all_fsd = []  # at most 102 elements ;)
 
     jobs = (
-        delayed(job)(binary, cs, ce, chunks_dir / f"{cs}_{ce}.txt")
-        for cs, ce in todo_chunk_intervals(
-            start, end, chunks_dir, done_intervals
-        )
+        delayed(job)(binary, cs, ce)
+        for cs, ce in todo_chunk_intervals(start, end, done_intervals)
     )
     executor = Parallel(n_jobs=n_workers, return_as="generator")
     start_time = time.perf_counter()
