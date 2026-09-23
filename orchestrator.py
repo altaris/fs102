@@ -10,7 +10,7 @@ from pathlib import Path
 import click
 from joblib import Parallel, delayed
 
-CHUNK_SIZE = 10**9  # Discriminants per chunk
+CHUNK_SIZE = 10**11
 
 
 def job(
