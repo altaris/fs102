@@ -5,6 +5,7 @@ worker: lint
 
 lint:
 	clang-format --style=Microsoft -i *.c
+	uvx ruff check --fix
 
 clean:
 	rm -f worker
