@@ -34,7 +34,7 @@ static uint8_t NUM_ROOTS[NUM_PRIMES][MAX_PRIME];
  * k = 0, 3 mod 4 and -k a zero or non-square mod each wheel prime. Any other
  * d >= FAST_D_MIN has a witness at a wheel prime, so it can be skipped.
  */
-#define WHEEL_PRIMES 7 // 3 .. 17: WHEEL_SIZE = 19399380, 0.94% of d kept
+#define WHEEL_PRIMES 8 // 3 .. 23: WHEEL_SIZE = 446185740 (fits in uint32_t), 0.49% of d kept
 static uint64_t WHEEL_SIZE;
 static uint32_t *WHEEL_OFFSETS;
 static int NUM_WHEEL_OFFSETS;
@@ -93,6 +93,16 @@ static void init_roots(void)
 }
 
 /**
+ * @brief Check whether -r is a nonzero square mod PRIMES[i].
+ *
+ * @param r Must be in [0, PRIMES[i]).
+ */
+static inline bool is_nonzero_square(int i, int r)
+{
+    return r != 0 && NUM_ROOTS[i][r] > 0;
+}
+
+/**
  * @brief Check whether -d is a nonzero square mod one of PRIMES[i_from .. i_to - 1].
  *
  * For d >= FAST_D_MIN, this is exactly whether stage 1 finds a witness at
@@ -100,48 +110,60 @@ static void init_roots(void)
  */
 static inline bool has_nonzero_root(uint64_t d, int i_from, int i_to)
 {
+    // Fully unrolled, each PRIMES[i] becomes a compile-time constant, so the
+    // compiler replaces d % PRIMES[i] with a much cheaper multiplication
+#pragma GCC unroll 64
     for (int i = i_from; i < i_to; ++i)
-    {
-        int r = (int)(d % PRIMES[i]);
-        if (r != 0 && NUM_ROOTS[i][r] > 0)
+        if (is_nonzero_square(i, (int)(d % PRIMES[i])))
             return true;
-    }
     return false;
 }
 
 /**
  * @brief Fill WHEEL_SIZE, WHEEL_OFFSETS and NUM_WHEEL_OFFSETS.
  *
+ * Builds the wheel one prime at a time: starting from the offsets {0, 3} mod
+ * 4, each prime p extends the offsets o mod M to o + k * M mod M * p for k in
+ * [0, p), keeping those p does not rule out. The result comes out sorted.
+ *
  * Must be called once, after init_roots() and before scan_wheel().
  */
 static void init_wheel(void)
 {
     WHEEL_SIZE = 4;
-    for (int i = 0; i < WHEEL_PRIMES; ++i)
-        WHEEL_SIZE *= PRIMES[i];
-
-    // Two passes, count then fill, to only allocate the kept offsets
-    for (int pass = 0; pass < 2; ++pass)
+    NUM_WHEEL_OFFSETS = 2;
+    WHEEL_OFFSETS = malloc(NUM_WHEEL_OFFSETS * sizeof(*WHEEL_OFFSETS));
+    if (WHEEL_OFFSETS == NULL)
     {
-        if (pass == 1)
+        fprintf(stderr, "Out of memory\n");
+        exit(1);
+    }
+    WHEEL_OFFSETS[0] = 0;
+    WHEEL_OFFSETS[1] = 3;
+
+    for (int i = 0; i < WHEEL_PRIMES; ++i)
+    {
+        int p = PRIMES[i];
+        uint32_t *next = malloc((size_t)NUM_WHEEL_OFFSETS * p * sizeof(*next));
+        if (next == NULL)
         {
-            WHEEL_OFFSETS = malloc(NUM_WHEEL_OFFSETS * sizeof(*WHEEL_OFFSETS));
-            if (WHEEL_OFFSETS == NULL)
-            {
-                fprintf(stderr, "Out of memory\n");
-                exit(1);
-            }
-            NUM_WHEEL_OFFSETS = 0;
+            fprintf(stderr, "Out of memory\n");
+            exit(1);
         }
-        for (uint64_t o = 0; o < WHEEL_SIZE; ++o)
+        int num_next = 0;
+        for (int k = 0; k < p; ++k)
         {
-            if ((o % 4 == 0 || o % 4 == 3) && !has_nonzero_root(o, 0, WHEEL_PRIMES))
+            for (int j = 0; j < NUM_WHEEL_OFFSETS; ++j)
             {
-                if (pass == 1)
-                    WHEEL_OFFSETS[NUM_WHEEL_OFFSETS] = (uint32_t)o;
-                ++NUM_WHEEL_OFFSETS;
+                uint32_t o = WHEEL_OFFSETS[j] + (uint32_t)(k * WHEEL_SIZE);
+                if (!is_nonzero_square(i, (int)(o % p)))
+                    next[num_next++] = o;
             }
         }
+        free(WHEEL_OFFSETS);
+        WHEEL_OFFSETS = next;
+        NUM_WHEEL_OFFSETS = num_next;
+        WHEEL_SIZE *= p;
     }
 }
 
@@ -323,7 +345,8 @@ int main(int argc, char *argv[])
 
     init_roots();
     init_wheel();
-    scan_small(d_start, (d_end < FAST_D_MIN) ? d_end : FAST_D_MIN - 1);
+    if (d_start < FAST_D_MIN)
+        scan_small(d_start, (d_end < FAST_D_MIN) ? d_end : FAST_D_MIN - 1);
     if (d_end >= FAST_D_MIN)
         scan_wheel((d_start > FAST_D_MIN) ? d_start : FAST_D_MIN, d_end);
 
