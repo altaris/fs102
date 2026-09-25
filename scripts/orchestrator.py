@@ -136,6 +136,12 @@ def save_intervals(path: Path, intervals: list[tuple[int, int]]) -> None:
     tmp_path.replace(path)
 
 
+def save_fsds(path: Path, fsds: list[int]) -> None:
+    """Append FS discriminants to path, one per line."""
+    with path.open("a") as f:
+        f.writelines(f"{d}\n" for d in fsds)
+
+
 @click.command()
 @click.option(
     "--start",
@@ -179,6 +185,7 @@ def main(
     chunks_dir.mkdir(parents=True, exist_ok=True)
 
     done_file = output_dir / "done.txt"
+    fsd_file = output_dir / "fsd.txt"
 
     done_intervals = load_intervals(done_file)
 
@@ -204,6 +211,7 @@ def main(
 
     for cs, ce, fsds in results:
         n_fsds += len(fsds)
+        save_fsds(fsd_file, fsds)
 
         # Chunks are inclusive [cs, ce], done intervals are [d_min, d_max)
         n_done += (ce + 1 - cs) - covered_length(done_intervals, cs, ce + 1)
@@ -225,6 +233,7 @@ def main(
     elapsed = time.perf_counter() - start_time
     click.echo(f"\n\nDone in {elapsed / 3600:.2f} hours.")
     click.echo(f"Dataset chunks saved to: {chunks_dir.resolve()}")
+    click.echo(f"FS discriminants saved to: {fsd_file.resolve()}")
 
 
 if __name__ == "__main__":
