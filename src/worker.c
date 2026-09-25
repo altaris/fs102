@@ -64,7 +64,7 @@ static inline bool is_nonzero_square(uint64_t d, int i_from, int i_to)
 }
 
 /**
- * @brief Pure Gauß reduction operator.
+ * @brief Pure Gauss reduction operator.
  *
  * Reduces the binary quadratic form f = (a, b, c) in place to its unique
  * reduced representative satisfying -a < b <= a <= c, with b >= 0 if a == c.
@@ -193,7 +193,6 @@ static void print_fs(uint64_t d)
  */
 static void scan_small(uint64_t d_start, uint64_t d_end)
 {
-    // Valid magnitudes alternate between 3 mod 4 and 0 mod 4: step +1, then +3
     for (uint64_t d = d_start; d <= d_end; d += (d % 4 == 3) ? 1 : 3)
         if (!stage_1(d) && !stage_2(d))
             print_fs(d);
