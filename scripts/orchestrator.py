@@ -35,11 +35,6 @@ def parse_d(_ctx: click.Context, _param: click.Parameter, value: str) -> int:
     return int(d)
 
 
-def chunk_path(chunks_dir: Path, d_start: int, d_end: int) -> Path:
-    """Return the dataset file of the chunk [d_start, d_end]."""
-    return chunks_dir / f"{d_start}-{d_end}.bin"
-
-
 def job(
     binary_path: str, d_start: int, d_end: int, output: Path
 ) -> tuple[int, int, list[int]]:
@@ -200,7 +195,7 @@ def main(
     n_fsds = 0
 
     jobs = (
-        delayed(job)(binary, cs, ce, chunk_path(chunks_dir, cs, ce))
+        delayed(job)(binary, cs, ce, chunks_dir / f"{cs}-{ce}.bin")
         for cs, ce in todo_chunk_intervals(start, end, done_intervals)
     )
     executor = Parallel(n_jobs=n_workers, return_as="generator")
