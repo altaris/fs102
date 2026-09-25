@@ -206,7 +206,7 @@ static void scan_small(uint64_t d_start, uint64_t d_end)
  * witness at a wheel prime), and checks them against the remaining primes
  * before running stage 2.
  */
-static void scan_wheel(uint64_t d_start, uint64_t d_end)
+static void scan_large(uint64_t d_start, uint64_t d_end)
 {
     for (uint64_t base = d_start - d_start % WHEEL_SIZE; base <= d_end; base += WHEEL_SIZE)
     {
@@ -243,7 +243,7 @@ int main(int argc, char *argv[])
     if (d_start < FAST_D_MIN)
         scan_small(d_start, (d_end < FAST_D_MIN) ? d_end : FAST_D_MIN - 1);
     if (d_end >= FAST_D_MIN)
-        scan_wheel((d_start > FAST_D_MIN) ? d_start : FAST_D_MIN, d_end);
+        scan_large((d_start > FAST_D_MIN) ? d_start : FAST_D_MIN, d_end);
 
     return 0;
 }
