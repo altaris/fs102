@@ -8,6 +8,7 @@ import os
 import subprocess
 import time
 from collections.abc import Iterator
+from decimal import Decimal, InvalidOperation
 from itertools import chain, pairwise
 from pathlib import Path
 
@@ -15,6 +16,23 @@ import click
 from joblib import Parallel, delayed
 
 CHUNK_SIZE = 10**11
+
+
+def parse_d(_ctx: click.Context, _param: click.Parameter, value: str) -> int:
+    """Parse a discriminant magnitude such as 3, 100000000000 or 1e11.
+
+    Used as a click callback, so that errors name the option.
+
+    Goes through Decimal rather than float, which is exact only up to 2^53.
+    """
+    try:
+        d = Decimal(value)
+    except InvalidOperation:
+        d = None
+    if d is None or not d.is_finite() or d != d.to_integral_value() or d < 0:
+        msg = f"{value!r} is not a nonnegative integer"
+        raise click.BadParameter(msg)
+    return int(d)
 
 
 def chunk_path(chunks_dir: Path, d_start: int, d_end: int) -> Path:
@@ -125,12 +143,15 @@ def save_intervals(path: Path, intervals: list[tuple[int, int]]) -> None:
 
 @click.command()
 @click.option(
-    "--start", type=float, default=3, help="Start discriminant D (default: 3)"
+    "--start",
+    default="3",
+    callback=parse_d,
+    help="Start discriminant D (default: 3)",
 )
 @click.option(
     "--end",
-    type=float,
-    default=10**11,
+    default="1e11",
+    callback=parse_d,
     help="End discriminant D (default: 10^11), not inclusive",
 )
 @click.option(
@@ -152,8 +173,8 @@ def save_intervals(path: Path, intervals: list[tuple[int, int]]) -> None:
     help="Directory for state and output files",
 )
 def main(
-    start: float,
-    end: float,
+    start: int,
+    end: int,
     n_workers: int,
     binary: str,
     output_dir: Path,
@@ -167,7 +188,6 @@ def main(
     done_intervals = load_intervals(done_file)
 
     n_workers = (os.cpu_count() or 1) if n_workers == -1 else n_workers
-    start, end = int(start), int(end)
 
     click.echo("==================================================")
     click.echo(f" Search Range : [{start:,}, {end:,}]")
