@@ -135,8 +135,8 @@ static inline bool stage_1(uint64_t d)
                 tmp.b += p;
             tmp.c = (tmp.b * tmp.b + (int64_t)d) / (4 * p);
             reduce(&tmp);
-            uint64_t abs_b = (tmp.b < 0) ? -tmp.b : tmp.b;
-            if (is_asymmetric(tmp) && gcd_3(tmp.a, abs_b, tmp.c) == 1)
+            tmp.b = (tmp.b < 0) ? -tmp.b : tmp.b;
+            if (is_asymmetric(tmp) && gcd_3(tmp.a, tmp.b, tmp.c) == 1)
                 return true;
         }
     }
