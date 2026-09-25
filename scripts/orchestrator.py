@@ -1,4 +1,8 @@
-"""Run the C worker in parallel over chunks of discriminants."""
+"""Run the C worker in parallel over chunks of discriminants.
+
+Each chunk [cs, ce] gets its own dataset file, chunks/cs-ce.bin: together,
+these files form the dataset.
+"""
 
 import os
 import subprocess
@@ -13,17 +17,25 @@ from joblib import Parallel, delayed
 CHUNK_SIZE = 10**11
 
 
+def chunk_path(chunks_dir: Path, d_start: int, d_end: int) -> Path:
+    """Return the dataset file of the chunk [d_start, d_end]."""
+    return chunks_dir / f"{d_start}-{d_end}.bin"
+
+
 def job(
-    binary_path: str, d_start: int, d_end: int
+    binary_path: str, d_start: int, d_end: int, output: Path
 ) -> tuple[int, int, list[int]]:
     """Invoke the worker binary on the chunk [d_start, d_end].
 
-    The binary prints one FS discriminant per line, which are reported as
-    they come.
+    The binary writes the dataset of the chunk as it goes, to a temporary
+    file that only replaces output once the binary succeeded, so an existing
+    output is never partial. It also prints one FS discriminant per line,
+    which are reported as they come.
 
     Returns (d_start, d_end, fs_discriminants).
     """
-    cmd = [binary_path, str(d_start), str(d_end)]
+    tmp_output = output.with_name(output.name + ".tmp")
+    cmd = [binary_path, str(d_start), str(d_end), str(tmp_output)]
     fs_discriminants = []
     with subprocess.Popen(  # noqa: S603
         cmd, stdout=subprocess.PIPE, text=True
@@ -32,13 +44,14 @@ def job(
         for line in worker.stdout:
             d = int(line)
             fs_discriminants.append(d)
-            click.echo(f"FS discriminant found: {d}")
+            click.echo(f"\nFS discriminant found: {d}")
     if worker.returncode != 0:
         click.echo(
             f"\n[ERROR] Worker failed on range [{d_start}, {d_end}]",
             err=True,
         )
         raise subprocess.CalledProcessError(worker.returncode, cmd)
+    tmp_output.replace(output)
     return (d_start, d_end, fs_discriminants)
 
 
@@ -145,11 +158,11 @@ def main(
     binary: str,
     output_dir: Path,
 ) -> None:
-    """Search for fully symmetric discriminants in [start, end)."""
-    output_dir.mkdir(parents=True, exist_ok=True)
+    """Build the witness dataset of the discriminants in [start, end)."""
+    chunks_dir = output_dir / "chunks"
+    chunks_dir.mkdir(parents=True, exist_ok=True)
 
     done_file = output_dir / "done.txt"
-    results_file = output_dir / "result.txt"
 
     done_intervals = load_intervals(done_file)
 
@@ -164,45 +177,39 @@ def main(
 
     n_done = 0
     n_todo = (end - start) - covered_length(done_intervals, start, end)
-    all_fsd = []  # at most 102 elements ;)
+    n_fsds = 0
 
     jobs = (
-        delayed(job)(binary, cs, ce)
+        delayed(job)(binary, cs, ce, chunk_path(chunks_dir, cs, ce))
         for cs, ce in todo_chunk_intervals(start, end, done_intervals)
     )
     executor = Parallel(n_jobs=n_workers, return_as="generator")
     start_time = time.perf_counter()
     results = executor(jobs)
 
-    with results_file.open("a") as fp:
-        for cs, ce, fsd in results:
-            for d in fsd:
-                all_fsd.append(d)
-                fp.write(f"{d}\n")
-            fp.flush()
+    for cs, ce, fsds in results:
+        n_fsds += len(fsds)
 
-            # Chunks are inclusive [cs, ce], done intervals are [d_min, d_max)
-            n_done += (ce + 1 - cs) - covered_length(
-                done_intervals, cs, ce + 1
-            )
-            done_intervals = update_intervals(done_intervals, cs, ce + 1)
-            save_intervals(done_file, done_intervals)
+        # Chunks are inclusive [cs, ce], done intervals are [d_min, d_max)
+        n_done += (ce + 1 - cs) - covered_length(done_intervals, cs, ce + 1)
+        done_intervals = update_intervals(done_intervals, cs, ce + 1)
+        save_intervals(done_file, done_intervals)
 
-            elapsed = time.perf_counter() - start_time
-            speed = n_done / elapsed
-            eta_sec = (n_todo - n_done) / speed
-            click.echo(
-                f"\r[{(n_done / n_todo) * 100:5.1f}%] "
-                f"{n_done // 1e9:.1f}B/{n_todo // 1e9:.1f}B | "
-                f"Speed: {speed / 1e9:6.2f} Bd/s | "
-                f"ETA: {eta_sec / (3600 * 24):5.2f}d | "
-                f"New FSDs: {len(all_fsd)}",
-                nl=False,
-            )
+        elapsed = time.perf_counter() - start_time
+        speed = n_done / elapsed
+        eta_sec = (n_todo - n_done) / speed
+        click.echo(
+            f"\r[{(n_done / n_todo) * 100:5.1f}%] "
+            f"{n_done // 1e9:.1f}B/{n_todo // 1e9:.1f}B | "
+            f"Speed: {speed / 1e9:6.2f} Bd/s | "
+            f"ETA: {eta_sec / (3600 * 24):5.2f}d | "
+            f"New FSDs: {n_fsds}",
+            nl=False,
+        )
 
     elapsed = time.perf_counter() - start_time
     click.echo(f"\n\nDone in {elapsed / 3600:.2f} hours.")
-    click.echo(f"Results saved to: {results_file.resolve()}")
+    click.echo(f"Dataset chunks saved to: {chunks_dir.resolve()}")
 
 
 if __name__ == "__main__":

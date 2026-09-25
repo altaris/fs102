@@ -158,11 +158,11 @@ static const uint32_t WHEEL_OFFSETS[NUM_WHEEL_OFFSETS] = {{
 }};
 
 /**
- * For d > 4p^2, stage 1's witness search at p reduces to "is -d a nonzero
- * square mod p": with b a root, parity-matched to d and moved into (-p, p],
- * the form (p, b, (b^2 + d) / 4p) is already reduced (c > p since d > 4p^2)
- * and primitive (p prime, 0 < |b| < p), so it is a witness iff b != 0. Above
- * FAST_D_MIN this holds for all PRIMES.
+ * For d > 4p^2, the type 0 check at p reduces to "is -d a nonzero square
+ * mod p": with b a root, parity-matched to d, the form (p, b, (b^2 + d) / 4p)
+ * has c > p since d > 4p^2, so it is a witness iff 0 < |b| < p, i.e. iff p
+ * does not divide d (otherwise b = 0 or |b| = p). Above FAST_D_MIN this holds
+ * for all PRIMES.
  */
 #define FAST_D_MIN ((uint64_t)4 * MAX_PRIME * MAX_PRIME + 1)
 #endif

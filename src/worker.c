@@ -7,6 +7,10 @@
 
 #include "tables.h"
 
+#if NUM_PRIMES > 255
+#error "NUM_PRIMES is stored in 8 bits in the dataset header"
+#endif
+
 typedef struct
 {
     int64_t a, b, c;
@@ -47,8 +51,8 @@ static inline uint64_t gcd_3(uint64_t a, uint64_t b, uint64_t c)
 /**
  * @brief Check whether -d is a nonzero square mod one of PRIMES[i_from .. i_to - 1].
  *
- * For d >= FAST_D_MIN, this is exactly whether stage 1 finds a witness at
- * one of these primes.
+ * For d >= FAST_D_MIN, this is exactly whether d has a type 0 witness at one
+ * of these primes.
  */
 static inline bool is_nonzero_square(uint64_t d, int i_from, int i_to)
 {
@@ -64,96 +68,47 @@ static inline bool is_nonzero_square(uint64_t d, int i_from, int i_to)
 }
 
 /**
- * @brief Pure Gauss reduction operator.
+ * @brief Check whether d is type 0, i.e. has a type 0 witness at some prime of PRIMES.
  *
- * Reduces the binary quadratic form f = (a, b, c) in place to its unique
- * reduced representative satisfying -a < b <= a <= c, with b >= 0 if a == c.
+ * The type 0 witness at p is (p, |b|, c) with b^2 = -d mod p, b in (-p, p)
+ * with the parity of d, and c = (b^2 + d) / 4p, provided that 0 < |b| < p < c.
+ * It is then reduced, and primitive since p is prime and does not divide b.
+ * Both roots of -d mod p give the same |b|.
  *
- * @param f Positive definite form to reduce.
+ * For d >= FAST_D_MIN, c > p always holds, see is_nonzero_square().
+ *
+ * @return true iff d has a type 0 witness.
  */
-static inline void reduce(Form *f)
+static inline bool has_type_0_witness(uint64_t d)
 {
-    while (1)
-    {
-        // q = ceil((b - a) / 2a), so that b - 2aq lies in (-a, a]
-        int64_t q = (f->b > f->a) ? (f->b + f->a - 1) / (2 * f->a) : (f->b - f->a) / (2 * f->a);
-        // (a, b, c) -> (a, b - 2aq, aq^2 - bq + c), using the old b for c
-        f->c += f->a * q * q - f->b * q;
-        f->b -= 2 * f->a * q;
-        if (f->a > f->c)
-        {
-            int64_t tmp = f->a;
-            f->a = f->c;
-            f->c = tmp;
-            f->b = -f->b;
-        }
-        else if (f->a == f->c && f->b < 0)
-        {
-            f->b = -f->b;
-        }
-        else
-        {
-            break; // Reduced: -a < b <= a <= c
-        }
-    }
-}
-
-/**
- * @brief Pure asymmetry property check.
- *
- * @return true iff 0 < |b| < a < c.
- */
-static inline bool is_asymmetric(Form f)
-{
-    int64_t abs_b = (f.b < 0) ? -f.b : f.b;
-    return (abs_b > 0 && abs_b < f.a && f.a < f.c);
-}
-
-/**
- * @brief Stage 1: fast small-prime witness filter, for d < FAST_D_MIN.
- *
- * Larger d use is_nonzero_square() instead, see FAST_D_MIN.
- *
- * @param d Discriminant magnitude (form discriminant is delta = -d).
- * @return true if a witness was found, i.e. d is not FS.
- */
-static inline bool stage_1(uint64_t d)
-{
-    Form tmp; // scratchpad form
     for (int i = 0; i < NUM_PRIMES; ++i)
     {
         int64_t p = PRIMES[i];
-        if (d <= (uint64_t)(4 * p))
-            continue;
-        // Candidates b with b^2 + d = 0 mod p, looked up instead of searched
         int r = (int)(d % p);
-        for (int k = 0; k < NUM_ROOTS[i][r]; ++k)
-        {
-            tmp.a = p;
-            tmp.b = ROOTS[i][r][k];
-            if (((tmp.b ^ d) & 1) != 0) // b and d don't have same parity
-                tmp.b += p;
-            tmp.c = (tmp.b * tmp.b + (int64_t)d) / (4 * p);
-            reduce(&tmp);
-            tmp.b = (tmp.b < 0) ? -tmp.b : tmp.b;
-            if (is_asymmetric(tmp) && gcd_3(tmp.a, tmp.b, tmp.c) == 1)
-                return true;
-        }
+        if (r == 0 || NUM_ROOTS[i][r] == 0) // b would be 0 mod p, or no root
+            continue;
+        int64_t b = ROOTS[i][r][0];
+        if (((b ^ d) & 1) != 0) // b and d don't have same parity
+            b -= p;
+        int64_t c = (b * b + (int64_t)d) / (4 * p);
+        if (c > p)
+            return true;
     }
     return false;
 }
 
 /**
- * @brief Stage 2: exhaustive search.
+ * @brief Witness of a d that is not type 0, by exhaustive search.
  *
  * Exhaustively searches reduced forms with a <= sqrt(d/3) for a primitive
  * asymmetric one.
  *
  * @param d Discriminant magnitude (form discriminant is -d).
+ * @param w Set to the first witness found, if any.
  * @return true if a witness was found, i.e. d is not FS; false if d is
  *         proven FS.
  */
-static inline bool stage_2(uint64_t d)
+static inline bool has_type_1_witness(uint64_t d, Form *w)
 {
     uint64_t max_a = (uint64_t)sqrt((double)d / 3.0);
     for (uint64_t a = 2; a <= max_a; ++a)
@@ -165,7 +120,12 @@ static inline bool stage_2(uint64_t d)
             {
                 uint64_t c = num / (4 * a);
                 if (c > a && gcd_3(a, b, c) == 1)
+                {
+                    w->a = (int64_t)a;
+                    w->b = (int64_t)b;
+                    w->c = (int64_t)c;
                     return true;
+                }
             }
         }
     }
@@ -173,40 +133,68 @@ static inline bool stage_2(uint64_t d)
 }
 
 /**
- * @brief Print an FS discriminant.
+ * @brief Write the num_bytes low bytes of x, little-endian.
+ */
+static void write_uint(FILE *f, uint64_t x, int num_bytes)
+{
+    for (int i = 0; i < num_bytes; ++i)
+        fputc((int)((x >> (8 * i)) & 0xFF), f);
+}
+
+/**
+ * @brief Write a record: d (64 bits), a (32 bits) and b (32 bits).
+ */
+static void write_record(FILE *f, uint64_t d, uint32_t a, uint32_t b)
+{
+    write_uint(f, d, 8);
+    write_uint(f, a, 4);
+    write_uint(f, b, 4);
+}
+
+/**
+ * @brief Write the FS record (d, 0, 0), and report d on stdout.
  *
  * FS discriminants are rare: flush so the caller sees them right away instead
  * of when the (pipe) buffer fills up.
  */
-static void print_fs(uint64_t d)
+static void write_fs_record(FILE *f, uint64_t d)
 {
+    write_record(f, d, 0, 0);
     printf("%" PRIu64 "\n", d);
     fflush(stdout);
 }
 
 /**
- * @brief Print the FS discriminants in [d_start, d_end], for d < FAST_D_MIN.
+ * @brief Scan [d_start, d_end], for d < FAST_D_MIN.
  *
- * Runs stage 1 and 2 on every valid d.
+ * Checks every valid d for a type 0 witness.
  *
  * @param d_start Must be 0 or 3 mod 4.
  */
-static void scan_small(uint64_t d_start, uint64_t d_end)
+static void scan_small(FILE *f, uint64_t d_start, uint64_t d_end)
 {
+    Form w;
     for (uint64_t d = d_start; d <= d_end; d += (d % 4 == 3) ? 1 : 3)
-        if (!stage_1(d) && !stage_2(d))
-            print_fs(d);
+    {
+        if (has_type_0_witness(d))
+            continue;
+        if (has_type_1_witness(d, &w))
+            write_record(f, d, (uint32_t)w.a, (uint32_t)w.b);
+        else
+            write_fs_record(f, d);
+    }
 }
 
 /**
- * @brief Print the FS discriminants in [d_start, d_end], for d >= FAST_D_MIN.
+ * @brief Scan [d_start, d_end], for d >= FAST_D_MIN.
  *
  * Only visits the d that the wheel primes cannot rule out (any other d has a
- * witness at a wheel prime), and checks them against the remaining primes
- * before running stage 2.
+ * type 0 witness at a wheel prime), and checks them against the remaining
+ * primes.
  */
-static void scan_large(uint64_t d_start, uint64_t d_end)
+static void scan_large(FILE *f, uint64_t d_start, uint64_t d_end)
 {
+    Form w;
     for (uint64_t base = d_start - d_start % WHEEL_SIZE; base <= d_end; base += WHEEL_SIZE)
     {
         for (int k = 0; k < NUM_WHEEL_OFFSETS; ++k)
@@ -216,33 +204,61 @@ static void scan_large(uint64_t d_start, uint64_t d_end)
                 continue;
             if (d > d_end)
                 return;
-            if (!is_nonzero_square(d, WHEEL_PRIMES, NUM_PRIMES) && !stage_2(d))
-                print_fs(d);
+            if (is_nonzero_square(d, WHEEL_PRIMES, NUM_PRIMES))
+                continue;
+            if (has_type_1_witness(d, &w))
+                write_record(f, d, (uint32_t)w.a, (uint32_t)w.b);
+            else
+                write_fs_record(f, d);
         }
     }
 }
 
 int main(int argc, char *argv[])
 {
-    if (argc < 3)
+    if (argc < 4)
     {
-        fprintf(stderr, "Usage: %s <d_start> <d_end>\n", argv[0]);
+        fprintf(stderr, "Usage: %s <d_start> <d_end> <output>\n", argv[0]);
         return 1;
     }
 
-    uint64_t d_start = strtoull(argv[1], NULL, 10);
-    uint64_t d_end = strtoull(argv[2], NULL, 10);
-    // "round up" d_start to next valid discriminant magnitude
-    // i.e. number = 0, 3 mod 4
-    if (d_start % 4 == 1)
-        d_start += 2;
-    else if (d_start % 4 == 2)
-        d_start += 1;
+    uint64_t d_min = strtoull(argv[1], NULL, 10);
+    uint64_t d_max = strtoull(argv[2], NULL, 10);
+    const char *output = argv[3];
 
-    if (d_start < FAST_D_MIN)
-        scan_small(d_start, (d_end < FAST_D_MIN) ? d_end : FAST_D_MIN - 1);
-    if (d_end >= FAST_D_MIN)
-        scan_large((d_start > FAST_D_MIN) ? d_start : FAST_D_MIN, d_end);
+    FILE *f = fopen(output, "wb");
+    if (f == NULL)
+    {
+        perror(output);
+        return 1;
+    }
 
+    // Header: d_min, d_max (64 bits each) and NUM_PRIMES (8 bits). Then the
+    // body: the type 1 and FS records in increasing order of d, and a trailer
+    // of 128 set bits. All integers are unsigned, little-endian.
+    write_uint(f, d_min, 8);
+    write_uint(f, d_max, 8);
+    write_uint(f, NUM_PRIMES, 1);
+
+    // "round up" d_min to next valid discriminant magnitude > 0
+    if (d_min == 0)
+        d_min = 3;
+    if (d_min % 4 == 1)
+        d_min += 2;
+    else if (d_min % 4 == 2)
+        d_min += 1;
+
+    if (d_min < FAST_D_MIN)
+        scan_small(f, d_min, (d_max < FAST_D_MIN) ? d_max : FAST_D_MIN - 1);
+    if (d_max >= FAST_D_MIN)
+        scan_large(f, (d_min > FAST_D_MIN) ? d_min : FAST_D_MIN, d_max);
+
+    write_record(f, UINT64_MAX, UINT32_MAX, UINT32_MAX); // trailer magic
+
+    if (ferror(f) || fclose(f) != 0)
+    {
+        perror(output);
+        return 1;
+    }
     return 0;
 }
