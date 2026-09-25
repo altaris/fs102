@@ -45,29 +45,21 @@ static inline uint64_t gcd_3(uint64_t a, uint64_t b, uint64_t c)
 }
 
 /**
- * @brief Check whether -r is a nonzero square mod PRIMES[i].
- *
- * @param r Must be in [0, PRIMES[i]).
- */
-static inline bool is_nonzero_square(int i, int r)
-{
-    return r != 0 && NUM_ROOTS[i][r] > 0;
-}
-
-/**
  * @brief Check whether -d is a nonzero square mod one of PRIMES[i_from .. i_to - 1].
  *
  * For d >= FAST_D_MIN, this is exactly whether stage 1 finds a witness at
  * one of these primes.
  */
-static inline bool has_nonzero_root(uint64_t d, int i_from, int i_to)
+static inline bool is_nonzero_square(uint64_t d, int i_from, int i_to)
 {
-    // Fully unrolled, each PRIMES[i] becomes a compile-time constant, so the
-    // compiler replaces d % PRIMES[i] with a much cheaper multiplication
+    int r;
 #pragma GCC unroll 64
     for (int i = i_from; i < i_to; ++i)
-        if (is_nonzero_square(i, (int)(d % PRIMES[i])))
+    {
+        r = (int)(d % PRIMES[i]);
+        if (r != 0 && NUM_ROOTS[i][r] > 0)
             return true;
+    }
     return false;
 }
 
@@ -120,7 +112,7 @@ static inline bool is_asymmetric(Form f)
 /**
  * @brief Stage 1: fast small-prime witness filter, for d < FAST_D_MIN.
  *
- * Larger d use has_nonzero_root() instead, see FAST_D_MIN.
+ * Larger d use is_nonzero_square() instead, see FAST_D_MIN.
  *
  * @param d Discriminant magnitude (form discriminant is delta = -d).
  * @return true if a witness was found, i.e. d is not FS.
@@ -225,7 +217,7 @@ static void scan_wheel(uint64_t d_start, uint64_t d_end)
                 continue;
             if (d > d_end)
                 return;
-            if (!has_nonzero_root(d, WHEEL_PRIMES, NUM_PRIMES) && !stage_2(d))
+            if (!is_nonzero_square(d, WHEEL_PRIMES, NUM_PRIMES) && !stage_2(d))
                 print_fs(d);
         }
     }
