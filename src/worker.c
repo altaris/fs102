@@ -11,6 +11,13 @@
 #error "NUM_PRIMES is stored in 8 bits in the dataset header"
 #endif
 
+/**
+ * Largest supported d_max. The exhaustive search computes b^2 + d < 4d / 3,
+ * which fits in 64 bits for d < 1.38e19, and scan_large() steps past d_max by
+ * less than WHEEL_SIZE, which must not wrap around.
+ */
+#define D_MAX_LIMIT UINT64_C(10000000000000000000)
+
 typedef struct
 {
     int64_t a, b, c;
@@ -100,7 +107,7 @@ static inline bool has_type_0_witness(uint64_t d)
 /**
  * @brief Witness of a d that is not type 0, by exhaustive search.
  *
- * Exhaustively searches reduced forms with a <= sqrt(d/3) for a primitive
+ * Exhaustively searches reduced forms with 3a^2 < d for a primitive
  * asymmetric one.
  *
  * @param d Discriminant magnitude (form discriminant is -d).
@@ -110,7 +117,13 @@ static inline bool has_type_0_witness(uint64_t d)
  */
 static inline bool has_type_1_witness(uint64_t d, Form *w)
 {
+    // Largest a with 3a^2 < d: the floating point estimate can be off by one
+    // for large d, so it is corrected with exact integer arithmetic
     uint64_t max_a = (uint64_t)sqrt((double)d / 3.0);
+    while (max_a > 0 && 3 * max_a * max_a >= d)
+        --max_a;
+    while (3 * (max_a + 1) * (max_a + 1) < d)
+        ++max_a;
     for (uint64_t a = 2; a <= max_a; ++a)
     {
         for (uint64_t b = 1; b < a; ++b)
@@ -225,6 +238,11 @@ int main(int argc, char *argv[])
     uint64_t d_min = strtoull(argv[1], NULL, 10);
     uint64_t d_max = strtoull(argv[2], NULL, 10);
     const char *output = argv[3];
+    if (d_max > D_MAX_LIMIT)
+    {
+        fprintf(stderr, "d_end must be at most %" PRIu64 "\n", D_MAX_LIMIT);
+        return 1;
+    }
 
     FILE *f = fopen(output, "wb");
     if (f == NULL)
