@@ -5,39 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-static const int PRIMES[] = {3,   5,   7,   11,  13,  17,  19,  23,  29,  31,  37,  41,  43,  47,  53,  59,  61,  67,
-                             71,  73,  79,  83,  89,  97,  101, 103, 107, 109, 113, 127, 131, 137, 139, 149, 151, 157,
-                             163, 167, 173, 179, 181, 191, 193, 197, 199, 211, 223, 227, 229, 233, 239, 241, 251};
-#define NUM_PRIMES ((int)(sizeof(PRIMES) / sizeof(PRIMES[0])))
-#define MAX_PRIME 251
-
-/**
- * Square roots of -r modulo PRIMES[i], precomputed by init_roots():
- * ROOTS[i][r][0 .. NUM_ROOTS[i][r] - 1] are the b in [0, p) with
- * b^2 + r = 0 mod p, in increasing order. An odd prime has at most 2.
- */
-static uint8_t ROOTS[NUM_PRIMES][MAX_PRIME][2];
-static uint8_t NUM_ROOTS[NUM_PRIMES][MAX_PRIME];
-
-/**
- * For d > 4p^2, stage 1's witness search at p reduces to "is -d a nonzero
- * square mod p": with b a root, parity-matched to d and moved into (-p, p],
- * the form (p, b, (b^2 + d) / 4p) is already reduced (c > p since d > 4p^2)
- * and primitive (p prime, 0 < |b| < p), so it is a witness iff b != 0. Above
- * FAST_D_MIN this holds for all PRIMES.
- */
-#define FAST_D_MIN ((uint64_t)4 * MAX_PRIME * MAX_PRIME + 1)
-
-/**
- * Wheel over the first WHEEL_PRIMES primes, precomputed by init_wheel():
- * WHEEL_OFFSETS[0 .. NUM_WHEEL_OFFSETS - 1] are the k in [0, WHEEL_SIZE) with
- * k = 0, 3 mod 4 and -k a zero or non-square mod each wheel prime. Any other
- * d >= FAST_D_MIN has a witness at a wheel prime, so it can be skipped.
- */
-#define WHEEL_PRIMES 8 // 3 .. 23: WHEEL_SIZE = 446185740 (fits in uint32_t), 0.49% of d kept
-static uint64_t WHEEL_SIZE;
-static uint32_t *WHEEL_OFFSETS;
-static int NUM_WHEEL_OFFSETS;
+#include "tables.h"
 
 typedef struct
 {
@@ -77,22 +45,6 @@ static inline uint64_t gcd_3(uint64_t a, uint64_t b, uint64_t c)
 }
 
 /**
- * @brief Fill ROOTS and NUM_ROOTS. Must be called once before stage_1().
- */
-static void init_roots(void)
-{
-    for (int i = 0; i < NUM_PRIMES; ++i)
-    {
-        int p = PRIMES[i];
-        for (int b = 0; b < p; ++b)
-        {
-            int r = (p - (b * b) % p) % p; // b^2 + r = 0 mod p
-            ROOTS[i][r][NUM_ROOTS[i][r]++] = (uint8_t)b;
-        }
-    }
-}
-
-/**
  * @brief Check whether -r is a nonzero square mod PRIMES[i].
  *
  * @param r Must be in [0, PRIMES[i]).
@@ -117,54 +69,6 @@ static inline bool has_nonzero_root(uint64_t d, int i_from, int i_to)
         if (is_nonzero_square(i, (int)(d % PRIMES[i])))
             return true;
     return false;
-}
-
-/**
- * @brief Fill WHEEL_SIZE, WHEEL_OFFSETS and NUM_WHEEL_OFFSETS.
- *
- * Builds the wheel one prime at a time: starting from the offsets {0, 3} mod
- * 4, each prime p extends the offsets o mod M to o + k * M mod M * p for k in
- * [0, p), keeping those p does not rule out. The result comes out sorted.
- *
- * Must be called once, after init_roots() and before scan_wheel().
- */
-static void init_wheel(void)
-{
-    WHEEL_SIZE = 4;
-    NUM_WHEEL_OFFSETS = 2;
-    WHEEL_OFFSETS = malloc(NUM_WHEEL_OFFSETS * sizeof(*WHEEL_OFFSETS));
-    if (WHEEL_OFFSETS == NULL)
-    {
-        fprintf(stderr, "Out of memory\n");
-        exit(1);
-    }
-    WHEEL_OFFSETS[0] = 0;
-    WHEEL_OFFSETS[1] = 3;
-
-    for (int i = 0; i < WHEEL_PRIMES; ++i)
-    {
-        int p = PRIMES[i];
-        uint32_t *next = malloc((size_t)NUM_WHEEL_OFFSETS * p * sizeof(*next));
-        if (next == NULL)
-        {
-            fprintf(stderr, "Out of memory\n");
-            exit(1);
-        }
-        int num_next = 0;
-        for (int k = 0; k < p; ++k)
-        {
-            for (int j = 0; j < NUM_WHEEL_OFFSETS; ++j)
-            {
-                uint32_t o = WHEEL_OFFSETS[j] + (uint32_t)(k * WHEEL_SIZE);
-                if (!is_nonzero_square(i, (int)(o % p)))
-                    next[num_next++] = o;
-            }
-        }
-        free(WHEEL_OFFSETS);
-        WHEEL_OFFSETS = next;
-        NUM_WHEEL_OFFSETS = num_next;
-        WHEEL_SIZE *= p;
-    }
 }
 
 /**
@@ -306,8 +210,9 @@ static void scan_small(uint64_t d_start, uint64_t d_end)
 /**
  * @brief Print the FS discriminants in [d_start, d_end], for d >= FAST_D_MIN.
  *
- * Only visits the d that the wheel primes cannot rule out, and checks them
- * against the remaining primes before running stage 2.
+ * Only visits the d that the wheel primes cannot rule out (any other d has a
+ * witness at a wheel prime), and checks them against the remaining primes
+ * before running stage 2.
  */
 static void scan_wheel(uint64_t d_start, uint64_t d_end)
 {
@@ -343,8 +248,6 @@ int main(int argc, char *argv[])
     else if (d_start % 4 == 2)
         d_start += 1;
 
-    init_roots();
-    init_wheel();
     if (d_start < FAST_D_MIN)
         scan_small(d_start, (d_end < FAST_D_MIN) ? d_end : FAST_D_MIN - 1);
     if (d_end >= FAST_D_MIN)
