@@ -1,7 +1,7 @@
 """Run the C worker in parallel over chunks of discriminants.
 
-Each chunk [cs, ce] gets its own dataset file, chunks/cs-ce.bin: together,
-these files form the dataset.
+Each chunk [cs, ce] gets its own dataset file, chunks/XX/YY/cs-ce.bin, see
+chunk_path(): together, these files form the dataset.
 """
 
 import os
@@ -15,7 +15,7 @@ from pathlib import Path
 import click
 from joblib import Parallel, delayed
 
-CHUNK_SIZE = 10**11
+CHUNK_SIZE = 10**13
 
 
 def parse_d(_ctx: click.Context, _param: click.Parameter, value: str) -> int:
@@ -35,6 +35,19 @@ def parse_d(_ctx: click.Context, _param: click.Parameter, value: str) -> int:
     return int(d)
 
 
+def chunk_path(chunks_dir: Path, d_start: int, d_end: int) -> Path:
+    """Return the dataset file of the chunk [d_start, d_end].
+
+    With k = d_start // CHUNK_SIZE, the file goes to chunks_dir/XX/YY, where
+    XX and YY are the two-digit groups of k above its last two digits: for
+    CHUNK_SIZE = 10^13, the digits of 10^17 .. 10^18 and 10^15 .. 10^16 of
+    d_start. Up to 10^19, this makes at most 100 entries per directory.
+    """
+    k = d_start // CHUNK_SIZE
+    subdir = Path(f"{k // 10**4 % 100:02d}", f"{k // 100 % 100:02d}")
+    return chunks_dir / subdir / f"{d_start}-{d_end}.bin"
+
+
 def job(
     binary_path: str, d_start: int, d_end: int, output: Path
 ) -> tuple[int, int, list[int]]:
@@ -47,6 +60,7 @@ def job(
 
     Returns (d_start, d_end, fs_discriminants).
     """
+    output.parent.mkdir(parents=True, exist_ok=True)
     tmp_output = output.with_name(output.name + ".tmp")
     cmd = [binary_path, str(d_start), str(d_end), str(tmp_output)]
     fs_discriminants = []
@@ -202,7 +216,7 @@ def main(
     n_fsds = 0
 
     jobs = (
-        delayed(job)(binary, cs, ce, chunks_dir / f"{cs}-{ce}.bin")
+        delayed(job)(binary, cs, ce, chunk_path(chunks_dir, cs, ce))
         for cs, ce in todo_chunk_intervals(start, end, done_intervals)
     )
     executor = Parallel(n_jobs=n_workers, return_as="generator")
