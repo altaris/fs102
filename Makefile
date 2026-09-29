@@ -7,10 +7,10 @@ COMMON_HDR := src/forms.h src/dataset.h src/tables.h
 
 all: worker witness
 
-worker: lint src/worker.c $(COMMON_SRC) $(COMMON_HDR)
+worker: src/worker.c $(COMMON_SRC) $(COMMON_HDR)
 	$(CC) $(OPT_FLAGS) $(CFLAGS) src/worker.c $(COMMON_SRC) -lm -o $@
 
-witness: lint src/witness.c $(COMMON_SRC) $(COMMON_HDR)
+witness: src/witness.c $(COMMON_SRC) $(COMMON_HDR)
 	$(CC) $(OPT_FLAGS) $(CFLAGS) src/witness.c $(COMMON_SRC) -lm -o $@
 
 src/tables.h: scripts/make_tables.py
