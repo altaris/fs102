@@ -18,15 +18,23 @@
  * For d >= FAST_D_MIN, this is exactly whether d has a type 0 witness at one
  * of these primes. Kept here rather than in forms.c so that it is inlined in
  * the hot loop of scan_large(), with each PRIMES[i] a compile-time constant.
+ *
+ * Each prime rules d out with probability about 1/2, so branching on every
+ * prime is mispredicted half the time: the primes are checked branch-free in
+ * groups of SQUARE_GROUP instead, with one branch per group. -r is a nonzero
+ * square mod p iff NUM_ROOTS[i][r] = 2, since r = 0 has the single root 0.
  */
+#define SQUARE_GROUP 4
 static inline bool is_nonzero_square(uint64_t d, int i_from, int i_to)
 {
-    int r;
 #pragma GCC unroll 64
-    for (int i = i_from; i < i_to; ++i)
+    for (int i = i_from; i < i_to; i += SQUARE_GROUP)
     {
-        r = (int)(d % PRIMES[i]);
-        if (r != 0 && NUM_ROOTS[i][r] > 0)
+        int hit = 0;
+#pragma GCC unroll 64
+        for (int j = i; j < i + SQUARE_GROUP && j < i_to; ++j)
+            hit |= NUM_ROOTS[j][d % PRIMES[j]] & 2;
+        if (hit)
             return true;
     }
     return false;
