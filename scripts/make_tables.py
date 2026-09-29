@@ -7,20 +7,14 @@ import click
 
 LINE_WIDTH = 100  # of the generated array initializers
 
-
-def read_odd_primes(path: Path, n_primes: int) -> list[int]:
-    """Read the first n_primes odd primes from path, one prime per line."""
-    primes = []
-    with path.open() as f:
-        for line in f:
-            if len(primes) == n_primes:
-                break
-            if line.strip() and int(line) != 2:
-                primes.append(int(line))
-    if len(primes) < n_primes:
-        msg = f"{path} only has {len(primes)} odd primes, not {n_primes}"
-        raise click.ClickException(msg)
-    return primes
+# The first 53 odd primes, 3 .. 251, used by the type 0 checks
+PRIMES = [
+    3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71,
+    73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131, 137, 139, 149, 151,
+    157, 163, 167, 173, 179, 181, 191, 193, 197, 199, 211, 223, 227, 229, 233,
+    239, 241, 251,
+]  # fmt: skip
+N_WHEEL_PRIMES = 8  # 3 .. 23, the first of them, which the wheel is built over
 
 
 def roots_mod(p: int) -> list[list[int]]:
@@ -87,11 +81,11 @@ def c_array(values: Iterable[object], indent: str) -> str:
     return "\n".join(lines)
 
 
-def header(primes: list[int], n_wheel_primes: int) -> str:
+def header(primes: list[int]) -> str:
     """Return the contents of tables.h."""
     max_prime = max(primes)
     all_roots = [roots_mod(p) for p in primes]
-    wheel_size, offsets = wheel_offsets(primes[:n_wheel_primes])
+    wheel_size, offsets = wheel_offsets(primes[:N_WHEEL_PRIMES])
     if wheel_size > 2**32:
         msg = (
             f"Wheel size {wheel_size} does not fit in uint32_t, "
@@ -150,7 +144,7 @@ static const uint8_t NUM_ROOTS[NUM_PRIMES][MAX_PRIME] = {{
  * k = 0, 3 mod 4 and -k a zero or non-square mod each wheel prime, in
  * increasing order ({kept_percent:.2f}% of d kept).
  */
-#define WHEEL_PRIMES {n_wheel_primes}
+#define WHEEL_PRIMES {N_WHEEL_PRIMES}
 #define WHEEL_SIZE UINT64_C({wheel_size})
 #define NUM_WHEEL_OFFSETS {len(offsets)}
 static const uint32_t WHEEL_OFFSETS[NUM_WHEEL_OFFSETS] = {{
@@ -170,34 +164,15 @@ static const uint32_t WHEEL_OFFSETS[NUM_WHEEL_OFFSETS] = {{
 
 
 @click.command()
-@click.argument("n_primes", type=click.IntRange(min=1))
-@click.option(
-    "--wheel-primes",
-    type=click.IntRange(min=0),
-    default=8,
-    help="Number of primes the wheel is built over (default: 8, i.e. 3 .. 23)",
-)
-@click.option(
-    "--primes-file",
-    type=click.Path(exists=True, dir_okay=False, path_type=Path),
-    default="primes.txt",
-    help="List of primes, one per line (default: primes.txt)",
-)
 @click.option(
     "--output",
     type=click.Path(dir_okay=False, path_type=Path),
     default="tables.h",
     help="Generated header (default: tables.h)",
 )
-def main(
-    n_primes: int, wheel_primes: int, primes_file: Path, output: Path
-) -> None:
-    """Generate the tables for the first N_PRIMES odd primes."""
-    if wheel_primes > n_primes:
-        msg = f"Wheel primes ({wheel_primes}) exceed primes ({n_primes})"
-        raise click.ClickException(msg)
-    primes = read_odd_primes(primes_file, n_primes)
-    output.write_text(header(primes, wheel_primes))
+def main(output: Path) -> None:
+    """Generate the tables for PRIMES."""
+    output.write_text(header(PRIMES))
 
 
 if __name__ == "__main__":

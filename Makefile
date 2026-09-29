@@ -1,8 +1,4 @@
-# Number of odd primes in tables.h (53: 3 .. 251)
-NUM_PRIMES ?= 53
-
 CC := gcc
-# Extra flags can still be passed with make CFLAGS=...
 OPT_FLAGS := -O3 -march=native -funroll-loops -std=c99
 
 # Code shared by both executables, compiled into each of them
@@ -17,9 +13,9 @@ worker: lint src/worker.c $(COMMON_SRC) $(COMMON_HDR)
 witness: lint src/witness.c $(COMMON_SRC) $(COMMON_HDR)
 	$(CC) $(OPT_FLAGS) $(CFLAGS) src/witness.c $(COMMON_SRC) -lm -o $@
 
-src/tables.h: scripts/make_tables.py primes.txt
+src/tables.h: scripts/make_tables.py
 	-rm src/tables.h
-	uv run scripts/make_tables.py $(NUM_PRIMES) --primes-file primes.txt --output $@
+	uv run scripts/make_tables.py --output $@
 
 lint:
 	clang-format --style=Microsoft -i src/*.c src/forms.h src/dataset.h
