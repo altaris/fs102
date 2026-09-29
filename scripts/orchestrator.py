@@ -237,7 +237,7 @@ def main(
         eta_sec = (n_todo - n_done) / speed
         click.echo(
             f"\r[{(n_done / n_todo) * 100:5.1f}%] "
-            f"{n_done // 1e9:.1f}B/{n_todo // 1e9:.1f}B | "
+            f"{n_done / 1e9:.1f}B/{n_todo / 1e9:.1f}B | "
             f"Speed: {speed / 1e9:6.2f} Bd/s | "
             f"ETA: {eta_sec / (3600 * 24):5.2f}d | "
             f"New FSDs: {n_fsds}",
