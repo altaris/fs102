@@ -1,6 +1,7 @@
 """Generate tables.h, the precomputed constant tables used by the C worker."""
 
 from collections.abc import Iterable
+from math import prod
 from pathlib import Path
 
 import click
@@ -15,6 +16,7 @@ PRIMES = [
     239, 241, 251,
 ]  # fmt: skip
 N_WHEEL_PRIMES = 8  # 3 .. 23, the first of them, which the wheel is built over
+N_FILTER_PRIMES = 4  # 29 31 37 41, the next ones, checked with one lookup
 
 
 def roots_mod(p: int) -> list[list[int]]:
@@ -58,6 +60,25 @@ def wheel_offsets(wheel_primes: list[int]) -> tuple[int, list[int]]:
     return size, offsets
 
 
+def filter_bits(filter_primes: list[int]) -> tuple[int, list[int]]:
+    """Return the filter modulus M and the filter bitmap, as 64-bit words.
+
+    Bit r (bit r % 64 of word r // 64) is set iff -r is a nonzero square mod
+    one of filter_primes, for r in [0, M) with M the product of filter_primes.
+    """
+    modulus = prod(filter_primes)
+    # rules_out[i][s]: -s is a nonzero square mod filter_primes[i]
+    rules_out = []
+    for p in filter_primes:
+        roots = roots_mod(p)
+        rules_out.append([s != 0 and bool(roots[s]) for s in range(p)])
+    words = [0] * ((modulus + 63) // 64)
+    for r in range(modulus):
+        if any(rules_out[i][r % p] for i, p in enumerate(filter_primes)):
+            words[r // 64] |= 1 << (r % 64)
+    return modulus, words
+
+
 def c_uint_type(max_value: int) -> str:
     """Return the smallest C unsigned integer type holding max_value."""
     for bits in (8, 16, 32, 64):
@@ -92,6 +113,8 @@ def header(primes: list[int]) -> str:
             "use fewer wheel primes"
         )
         raise click.ClickException(msg)
+    filter_primes = primes[N_WHEEL_PRIMES : N_WHEEL_PRIMES + N_FILTER_PRIMES]
+    filter_m, filter_words = filter_bits(filter_primes)
     root_type = c_uint_type(max_prime - 1)
 
     # One row per prime, padded up to MAX_PRIME with empty root lists
@@ -149,6 +172,18 @@ static const uint8_t NUM_ROOTS[NUM_PRIMES][MAX_PRIME] = {{
 #define NUM_WHEEL_OFFSETS {len(offsets)}
 static const uint32_t WHEEL_OFFSETS[NUM_WHEEL_OFFSETS] = {{
 {c_array(offsets, "    ")}
+}};
+
+/**
+ * Filter over the FILTER_PRIMES primes after the wheel
+ * ({", ".join(map(str, filter_primes))}), with FILTER_M their product:
+ * bit r of FILTER_BITS (bit r % 64 of FILTER_BITS[r / 64]) is set iff -r is
+ * a nonzero square mod one of them, for r in [0, FILTER_M).
+ */
+#define FILTER_PRIMES {N_FILTER_PRIMES}
+#define FILTER_M UINT64_C({filter_m})
+static const uint64_t FILTER_BITS[{len(filter_words)}] = {{
+{c_array((f"UINT64_C(0x{w:016x})" for w in filter_words), "    ")}
 }};
 
 /**
