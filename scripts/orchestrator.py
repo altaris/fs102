@@ -71,10 +71,10 @@ def job(
         for line in worker.stdout:
             d = int(line)
             fs_discriminants.append(d)
-            click.echo(f"\nFS discriminant found: {d}")
+            click.echo(f"FS discriminant found: {d}")
     if worker.returncode != 0:
         click.echo(
-            f"\n[ERROR] Worker failed on range [{d_start}, {d_end}]",
+            f"[ERROR] Worker failed on range [{d_start}, {d_end}]",
             err=True,
         )
         raise subprocess.CalledProcessError(worker.returncode, cmd)
