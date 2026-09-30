@@ -11,8 +11,6 @@ from pathlib import Path
 
 import click
 
-LINE_WIDTH = 100  # of the generated array initializers
-
 
 def find_primes(roots_dir: Path) -> list[int]:
     """Return the primes P with a file roots_dir/P.txt, in increasing order."""
@@ -109,18 +107,9 @@ def c_uint_type(max_value: int) -> str:
     raise ValueError(msg)
 
 
-def c_array(values: Iterable[object], indent: str) -> str:
-    """Format values as the body of a C array initializer, wrapped."""
-    lines = []
-    line = ""
-    for v in map(str, values):
-        if line and len(indent) + len(line) + len(v) + 2 > LINE_WIDTH:
-            lines.append(indent + line.rstrip())
-            line = ""
-        line += v + ", "
-    if line:
-        lines.append(indent + line.rstrip())
-    return "\n".join(lines)
+def c_array(values: Iterable[object]) -> str:
+    """Format values as the body of a C array initializer, on one line."""
+    return ", ".join(map(str, values))
 
 
 def header(
@@ -152,12 +141,13 @@ def header(
     for p in primes:
         roots = all_roots[p]
         padded = roots + [[]] * (max_prime - len(roots))
-        pairs = (f"{{{', '.join(map(str, [*r, 0, 0][:2]))}}}" for r in padded)
-        roots_rows.append(f"    {{\n{c_array(pairs, ' ' * 8)}\n    }},")
-        counts = (len(r) for r in padded)
-        num_roots_rows.append(f"    {{\n{c_array(counts, ' ' * 8)}\n    }},")
-    roots_body = "\n".join(roots_rows)
-    num_roots_body = "\n".join(num_roots_rows)
+        pairs = ("{" + c_array([*r, 0, 0][:2]) + "}" for r in padded)
+        roots_rows.append("{" + c_array(pairs) + "}")
+        num_roots_rows.append("{" + c_array(len(r) for r in padded) + "}")
+    roots_body = c_array(roots_rows)
+    num_roots_body = c_array(num_roots_rows)
+    offsets_body = c_array(offsets)
+    filter_body = c_array(f"UINT64_C(0x{w:016x})" for w in filter_words)
 
     kept_percent = 100 * len(offsets) / wheel_size
     return f"""\
@@ -175,21 +165,15 @@ def header(
  */
 #define NUM_PRIMES {len(primes)}
 #define MAX_PRIME {max_prime}
-static const int PRIMES[NUM_PRIMES] = {{
-{c_array(primes, "    ")}
-}};
+static const int PRIMES[NUM_PRIMES] = {{{c_array(primes)}}};
 
 /**
  * Square roots of -r modulo PRIMES[i]:
  * ROOTS[i][r][0 .. NUM_ROOTS[i][r] - 1] are the b in [0, p) with
  * b^2 + r = 0 mod p, in increasing order. An odd prime has at most 2.
  */
-static const {root_type} ROOTS[NUM_PRIMES][MAX_PRIME][2] = {{
-{roots_body}
-}};
-static const uint8_t NUM_ROOTS[NUM_PRIMES][MAX_PRIME] = {{
-{num_roots_body}
-}};
+static const {root_type} ROOTS[NUM_PRIMES][MAX_PRIME][2] = {{{roots_body}}};
+static const uint8_t NUM_ROOTS[NUM_PRIMES][MAX_PRIME] = {{{num_roots_body}}};
 
 /**
  * Wheel over the first WHEEL_PRIMES primes:
@@ -200,9 +184,7 @@ static const uint8_t NUM_ROOTS[NUM_PRIMES][MAX_PRIME] = {{
 #define WHEEL_PRIMES {n_wheel_primes}
 #define WHEEL_SIZE UINT64_C({wheel_size})
 #define NUM_WHEEL_OFFSETS {len(offsets)}
-static const uint32_t WHEEL_OFFSETS[NUM_WHEEL_OFFSETS] = {{
-{c_array(offsets, "    ")}
-}};
+static const uint32_t WHEEL_OFFSETS[NUM_WHEEL_OFFSETS] = {{{offsets_body}}};
 
 /**
  * Filter over the FILTER_PRIMES primes after the wheel
@@ -212,9 +194,7 @@ static const uint32_t WHEEL_OFFSETS[NUM_WHEEL_OFFSETS] = {{
  */
 #define FILTER_PRIMES {n_filter_primes}
 #define FILTER_M UINT64_C({filter_m})
-static const uint64_t FILTER_BITS[{len(filter_words)}] = {{
-{c_array((f"UINT64_C(0x{w:016x})" for w in filter_words), "    ")}
-}};
+static const uint64_t FILTER_BITS[{len(filter_words)}] = {{{filter_body}}};
 
 /**
  * For d > 4p^2, the type 0 check at p reduces to "is -d a nonzero square
