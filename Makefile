@@ -13,9 +13,18 @@ worker: src/worker.c $(COMMON_SRC) $(COMMON_HDR)
 witness: src/witness.c $(COMMON_SRC) $(COMMON_HDR)
 	$(CC) $(OPT_FLAGS) $(CFLAGS) src/witness.c $(COMMON_SRC) -lm -o $@
 
-src/tables.h: scripts/make_tables.py
+# The square roots mod each prime, committed: `make roots` regenerates them
+ROOT_FILES := $(wildcard roots/*.txt)
+
+# The wheel is built over the 8 smallest primes (3 .. 23), and the next 4
+# (29 31 37 41) are checked with one lookup. tables.h depends on the Makefile
+# so that changing these rebuilds it.
+src/tables.h: scripts/make_tables.py $(ROOT_FILES) Makefile
 	-rm src/tables.h
-	uv run scripts/make_tables.py --output $@
+	uv run scripts/make_tables.py --roots-dir roots --wheel-primes 8 --filter-primes 4 --output $@
+
+roots: scripts/compute_roots.sh scripts/compute_roots.py
+	sh scripts/compute_roots.sh
 
 lint:
 	clang-format --style=Microsoft -i src/*.c src/forms.h src/dataset.h
@@ -24,4 +33,4 @@ lint:
 clean:
 	rm -f worker witness src/tables.h
 
-.PHONY: all lint clean
+.PHONY: all lint clean roots

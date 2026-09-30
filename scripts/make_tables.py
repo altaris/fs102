@@ -1,4 +1,9 @@
-"""Generate tables.h, the precomputed constant tables used by the C worker."""
+"""Generate tables.h, the precomputed constant tables used by the C worker.
+
+The primes are those with a file P.txt in the roots directory, written by
+compute_roots.py, and their square roots are read from these files rather than
+computed here. Everything else is derived from them.
+"""
 
 from collections.abc import Iterable
 from math import prod
@@ -8,30 +13,44 @@ import click
 
 LINE_WIDTH = 100  # of the generated array initializers
 
-# The first 53 odd primes, 3 .. 251, used by the type 0 checks
-PRIMES = [
-    3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71,
-    73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131, 137, 139, 149, 151,
-    157, 163, 167, 173, 179, 181, 191, 193, 197, 199, 211, 223, 227, 229, 233,
-    239, 241, 251,
-]  # fmt: skip
-N_WHEEL_PRIMES = 8  # 3 .. 23, the first of them, which the wheel is built over
-N_FILTER_PRIMES = 4  # 29 31 37 41, the next ones, checked with one lookup
+
+def find_primes(roots_dir: Path) -> list[int]:
+    """Return the primes P with a file roots_dir/P.txt, in increasing order."""
+    primes = []
+    for path in roots_dir.glob("*.txt"):
+        if not path.stem.isdigit():
+            msg = f"{path} is not named after a prime"
+            raise click.ClickException(msg)
+        primes.append(int(path.stem))
+    return sorted(primes)
 
 
-def roots_mod(p: int) -> list[list[int]]:
-    """Return the square roots of -r modulo p, for each r in [0, p).
+def read_roots(roots_dir: Path, p: int) -> list[list[int]]:
+    """Read the square roots of -r modulo p, for each r in [0, p).
 
-    The r-th list holds the b in [0, p) with b^2 + r = 0 mod p, in
-    increasing order.
+    Reads roots_dir/p.txt, as written by compute_roots.py: the r-th list
+    holds the b in [0, p) with b^2 + r = 0 mod p, in increasing order.
     """
-    roots: list[list[int]] = [[] for _ in range(p)]
-    for b in range(p):
-        roots[-(b * b) % p].append(b)
+    path = roots_dir / f"{p}.txt"
+    if not path.is_file():
+        msg = f"{path} is missing, run compute_roots.sh"
+        raise click.ClickException(msg)
+    roots = []
+    for r, line in enumerate(path.read_text().splitlines()):
+        first, *rest = line.split()
+        if int(first) != r:
+            msg = f"{path}: line {r + 1} is for r = {first}, not {r}"
+            raise click.ClickException(msg)
+        roots.append([] if rest == ["-"] else [int(b) for b in rest])
+    if len(roots) != p:
+        msg = f"{path} has {len(roots)} lines, not {p}"
+        raise click.ClickException(msg)
     return roots
 
 
-def wheel_offsets(wheel_primes: list[int]) -> tuple[int, list[int]]:
+def wheel_offsets(
+    wheel_primes: list[int], all_roots: dict[int, list[list[int]]]
+) -> tuple[int, list[int]]:
     """Return the wheel size and the sorted offsets kept by the wheel.
 
     The kept offsets are the k in [0, wheel size) with k = 0, 3 mod 4 and -k
@@ -42,7 +61,7 @@ def wheel_offsets(wheel_primes: list[int]) -> tuple[int, list[int]]:
     size = 4
     offsets = [0, 3]
     for p in wheel_primes:
-        roots = roots_mod(p)
+        roots = all_roots[p]
         # r = 0 or -r a non-square mod p
         kept_residues = [r for r in range(p) if r == 0 or not roots[r]]
         by_residue: list[list[int]] = [[] for _ in range(p)]
@@ -60,7 +79,9 @@ def wheel_offsets(wheel_primes: list[int]) -> tuple[int, list[int]]:
     return size, offsets
 
 
-def filter_bits(filter_primes: list[int]) -> tuple[int, list[int]]:
+def filter_bits(
+    filter_primes: list[int], all_roots: dict[int, list[list[int]]]
+) -> tuple[int, list[int]]:
     """Return the filter modulus M and the filter bitmap, as 64-bit words.
 
     Bit r (bit r % 64 of word r // 64) is set iff -r is a nonzero square mod
@@ -70,7 +91,7 @@ def filter_bits(filter_primes: list[int]) -> tuple[int, list[int]]:
     # rules_out[i][s]: -s is a nonzero square mod filter_primes[i]
     rules_out = []
     for p in filter_primes:
-        roots = roots_mod(p)
+        roots = all_roots[p]
         rules_out.append([s != 0 and bool(roots[s]) for s in range(p)])
     words = [0] * ((modulus + 63) // 64)
     for r in range(modulus):
@@ -102,25 +123,34 @@ def c_array(values: Iterable[object], indent: str) -> str:
     return "\n".join(lines)
 
 
-def header(primes: list[int]) -> str:
-    """Return the contents of tables.h."""
+def header(
+    primes: list[int],
+    all_roots: dict[int, list[list[int]]],
+    n_wheel_primes: int,
+    n_filter_primes: int,
+) -> str:
+    """Return the contents of tables.h.
+
+    The wheel is built over the n_wheel_primes smallest primes, and the filter
+    over the n_filter_primes next ones.
+    """
     max_prime = max(primes)
-    all_roots = [roots_mod(p) for p in primes]
-    wheel_size, offsets = wheel_offsets(primes[:N_WHEEL_PRIMES])
+    wheel_size, offsets = wheel_offsets(primes[:n_wheel_primes], all_roots)
     if wheel_size > 2**32:
         msg = (
             f"Wheel size {wheel_size} does not fit in uint32_t, "
             "use fewer wheel primes"
         )
         raise click.ClickException(msg)
-    filter_primes = primes[N_WHEEL_PRIMES : N_WHEEL_PRIMES + N_FILTER_PRIMES]
-    filter_m, filter_words = filter_bits(filter_primes)
+    filter_primes = primes[n_wheel_primes : n_wheel_primes + n_filter_primes]
+    filter_m, filter_words = filter_bits(filter_primes, all_roots)
     root_type = c_uint_type(max_prime - 1)
 
     # One row per prime, padded up to MAX_PRIME with empty root lists
     roots_rows = []
     num_roots_rows = []
-    for roots in all_roots:
+    for p in primes:
+        roots = all_roots[p]
         padded = roots + [[]] * (max_prime - len(roots))
         pairs = (f"{{{', '.join(map(str, [*r, 0, 0][:2]))}}}" for r in padded)
         roots_rows.append(f"    {{\n{c_array(pairs, ' ' * 8)}\n    }},")
@@ -141,7 +171,7 @@ def header(primes: list[int]) -> str:
 #include <stdint.h>
 
 /**
- * The first NUM_PRIMES odd primes.
+ * The NUM_PRIMES primes of the type 0 checks, in increasing order.
  */
 #define NUM_PRIMES {len(primes)}
 #define MAX_PRIME {max_prime}
@@ -167,7 +197,7 @@ static const uint8_t NUM_ROOTS[NUM_PRIMES][MAX_PRIME] = {{
  * k = 0, 3 mod 4 and -k a zero or non-square mod each wheel prime, in
  * increasing order ({kept_percent:.2f}% of d kept).
  */
-#define WHEEL_PRIMES {N_WHEEL_PRIMES}
+#define WHEEL_PRIMES {n_wheel_primes}
 #define WHEEL_SIZE UINT64_C({wheel_size})
 #define NUM_WHEEL_OFFSETS {len(offsets)}
 static const uint32_t WHEEL_OFFSETS[NUM_WHEEL_OFFSETS] = {{
@@ -180,7 +210,7 @@ static const uint32_t WHEEL_OFFSETS[NUM_WHEEL_OFFSETS] = {{
  * bit r of FILTER_BITS (bit r % 64 of FILTER_BITS[r / 64]) is set iff -r is
  * a nonzero square mod one of them, for r in [0, FILTER_M).
  */
-#define FILTER_PRIMES {N_FILTER_PRIMES}
+#define FILTER_PRIMES {n_filter_primes}
 #define FILTER_M UINT64_C({filter_m})
 static const uint64_t FILTER_BITS[{len(filter_words)}] = {{
 {c_array((f"UINT64_C(0x{w:016x})" for w in filter_words), "    ")}
@@ -200,14 +230,46 @@ static const uint64_t FILTER_BITS[{len(filter_words)}] = {{
 
 @click.command()
 @click.option(
+    "--roots-dir",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    default="roots",
+    help="Directory of the P.txt files of compute_roots.py (default: roots)",
+)
+@click.option(
+    "--wheel-primes",
+    "n_wheel_primes",
+    type=click.IntRange(min=0),
+    required=True,
+    help="Number of smallest primes the wheel is built over",
+)
+@click.option(
+    "--filter-primes",
+    "n_filter_primes",
+    type=click.IntRange(min=0),
+    required=True,
+    help="Number of primes after the wheel checked with one lookup",
+)
+@click.option(
     "--output",
     type=click.Path(dir_okay=False, path_type=Path),
     default="tables.h",
     help="Generated header (default: tables.h)",
 )
-def main(output: Path) -> None:
-    """Generate the tables for PRIMES."""
-    output.write_text(header(PRIMES))
+def main(
+    roots_dir: Path, n_wheel_primes: int, n_filter_primes: int, output: Path
+) -> None:
+    """Generate the tables for the primes of the roots directory."""
+    primes = find_primes(roots_dir)
+    if n_wheel_primes + n_filter_primes > len(primes):
+        msg = (
+            f"{roots_dir} has {len(primes)} primes, the wheel and the filter "
+            f"need {n_wheel_primes + n_filter_primes}"
+        )
+        raise click.ClickException(msg)
+    all_roots = {p: read_roots(roots_dir, p) for p in primes}
+    output.write_text(
+        header(primes, all_roots, n_wheel_primes, n_filter_primes)
+    )
 
 
 if __name__ == "__main__":
