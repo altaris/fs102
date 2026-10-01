@@ -51,13 +51,17 @@ def wheel_offsets(
 ) -> tuple[int, list[int]]:
     """Return the wheel size and the sorted offsets kept by the wheel.
 
-    The kept offsets are the k in [0, wheel size) with k = 0, 3 mod 4 and -k
-    a zero or non-square mod each wheel prime. Builds the wheel one prime at
-    a time: each prime p extends the offsets o mod M to o + k * M mod M * p
-    for k in [0, p), keeping those p does not rule out.
+    The kept offsets are the k in [0, wheel size) with k = 0, 3 mod 4, k not
+    0, 12 mod 16 (type C2: -k / 4 is a discriminant), and -k a zero or
+    non-square mod each wheel prime. Builds the wheel one prime at a time:
+    each prime p extends the offsets o mod M to o + k * M mod M * p for k in
+    [0, p), keeping those p does not rule out.
     """
-    size = 4
-    offsets = [0, 3]
+    # The residues mod 16 that are
+    # - 0, 3 mod 4 (valid discriminant)
+    # but not 0, 12 mod 16 (would have 4|D and D/4 a valid discriminant)
+    size = 16
+    offsets = [3, 4, 7, 8, 11, 15]
     for p in wheel_primes:
         roots = all_roots[p]
         # r = 0 or -r a non-square mod p
@@ -176,10 +180,10 @@ static const {root_type} ROOTS[NUM_PRIMES][MAX_PRIME][2] = {{{roots_body}}};
 static const uint8_t NUM_ROOTS[NUM_PRIMES][MAX_PRIME] = {{{num_roots_body}}};
 
 /**
- * Wheel over the first WHEEL_PRIMES primes:
+ * Wheel over 16 and the first WHEEL_PRIMES primes:
  * WHEEL_OFFSETS[0 .. NUM_WHEEL_OFFSETS - 1] are the k in [0, WHEEL_SIZE) with
- * k = 0, 3 mod 4 and -k a zero or non-square mod each wheel prime, in
- * increasing order ({kept_percent:.2f}% of d kept).
+ * k = 0, 3 mod 4, k not 0, 12 mod 16 (type C2) and -k a zero or non-square
+ * mod each wheel prime, in increasing order ({kept_percent:.2f}% of d kept).
  */
 #define WHEEL_PRIMES {n_wheel_primes}
 #define WHEEL_SIZE UINT64_C({wheel_size})

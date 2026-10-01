@@ -54,6 +54,34 @@ static void write_fs_record(FILE *f, uint64_t d)
 }
 
 /**
+ * @brief Check the chain 4d, 16d, ... above the FS value d, up to D_MAX_LIMIT.
+ *
+ * The wheel skips the type C2 values, which are not FS as soon as their
+ * quarter is not. So when d is FS, 4d has to be checked directly, and so on as
+ * long as the values are FS: a value that is not FS ends the chain. A 4d below
+ * FAST_D_MIN is not skipped, so scan_small() checks it directly instead.
+ *
+ * The records go to f with the others, so that a dataset file holds the
+ * records of the d whose chain starts in its range, not in increasing order.
+ */
+static void climb_c2_chain(FILE *f, uint64_t d)
+{
+    Form w;
+    while (d <= D_MAX_LIMIT / 4) // 4d <= D_MAX_LIMIT, without overflow
+    {
+        d *= 4;
+        if (d < FAST_D_MIN || has_type_p_witness(d, &w))
+            return;
+        if (has_type_e_witness(d, &w))
+        {
+            dataset_write_record(f, d, (uint32_t)w.a, (uint32_t)w.b);
+            return;
+        }
+        write_fs_record(f, d);
+    }
+}
+
+/**
  * @brief Scan [d_start, d_end], for d < FAST_D_MIN.
  *
  * Checks every valid d for a type P witness.
@@ -70,16 +98,19 @@ static void scan_small(FILE *f, uint64_t d_start, uint64_t d_end)
         if (has_type_e_witness(d, &w))
             dataset_write_record(f, d, (uint32_t)w.a, (uint32_t)w.b);
         else
+        {
             write_fs_record(f, d);
+            climb_c2_chain(f, d);
+        }
     }
 }
 
 /**
  * @brief Scan [d_start, d_end], for d >= FAST_D_MIN.
  *
- * Only visits the d that the wheel primes cannot rule out (any other d has a
- * type P witness at a wheel prime), and checks them against the filter primes,
- * then the remaining primes.
+ * Only visits the d that the wheel cannot rule out (any other d has a type P
+ * witness at a wheel prime, or is type C2: d = 0, 12 mod 16, see make_tables.py),
+ * and checks them against the filter primes, then the remaining primes.
  */
 static void scan_large(FILE *f, uint64_t d_start, uint64_t d_end)
 {
@@ -102,7 +133,10 @@ static void scan_large(FILE *f, uint64_t d_start, uint64_t d_end)
             if (has_type_e_witness(d, &w))
                 dataset_write_record(f, d, (uint32_t)w.a, (uint32_t)w.b);
             else
+            {
                 write_fs_record(f, d);
+                climb_c2_chain(f, d);
+            }
         }
     }
 }
@@ -117,13 +151,13 @@ int main(int argc, char *argv[])
 
     uint64_t d_min = strtoull(argv[1], NULL, 10);
     uint64_t d_max = strtoull(argv[2], NULL, 10);
-    const char *output = argv[3];
     if (d_max > D_MAX_LIMIT)
     {
         fprintf(stderr, "d_end must be at most %" PRIu64 "\n", D_MAX_LIMIT);
         return 1;
     }
 
+    const char *output = argv[3];
     FILE *f = fopen(output, "wb");
     if (f == NULL)
     {
@@ -131,8 +165,8 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    // The records are written in increasing order of d as they are found, see
-    // dataset.h for the file layout
+    // The records are written as they are found, see dataset.h for the file
+    // layout
     dataset_write_header(f, d_min, d_max, NUM_PRIMES);
 
     // "round up" d_min to next valid discriminant magnitude > 0

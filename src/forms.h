@@ -35,7 +35,7 @@ int forms_num_primes(void);
 bool has_type_p_witness(uint64_t d, Form *w);
 
 /**
- * @brief Witness of a d that is not type P, by exhaustive search.
+ * @brief Witness of a d without a type P witness, by exhaustive search.
  *
  * @param w Set to the first witness found, if any.
  * @return true if a witness was found, i.e. d is not FS; false if d is
