@@ -106,15 +106,3 @@ bool has_type_e_witness(uint64_t d, Form *w)
     }
     return false;
 }
-
-bool is_witness(uint64_t d, Form f)
-{
-    if (!(0 < f.b && f.b < f.a && f.a < f.c))
-        return false;
-    uint64_t a = (uint64_t)f.a, b = (uint64_t)f.b, c = (uint64_t)f.c;
-    // A witness has 3a^2 < d, check it first so that b^2 + d < 4d / 3 fits
-    if (a > UINT32_MAX || a * a > (d - 1) / 3)
-        return false;
-    uint64_t num = b * b + d;
-    return num % (4 * a) == 0 && num / (4 * a) == c && gcd_3(a, b, c) == 1;
-}

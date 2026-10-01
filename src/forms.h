@@ -43,10 +43,4 @@ bool has_type_p_witness(uint64_t d, Form *w);
  */
 bool has_type_e_witness(uint64_t d, Form *w);
 
-/**
- * @brief Check that f is a witness for d: 0 < b < a < c, 4ac = b^2 + d and
- *        gcd(a, b, c) = 1.
- */
-bool is_witness(uint64_t d, Form f);
-
 #endif
