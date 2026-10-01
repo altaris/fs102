@@ -27,21 +27,21 @@ typedef struct
 int forms_num_primes(void);
 
 /**
- * @brief Type 0 witness of d, at the first prime of PRIMES that gives one.
+ * @brief Type P witness of d, at the first prime of PRIMES that gives one.
  *
  * @param w Set to the witness, if any.
- * @return true iff d is type 0.
+ * @return true iff d is type P.
  */
-bool has_type_0_witness(uint64_t d, Form *w);
+bool has_type_p_witness(uint64_t d, Form *w);
 
 /**
- * @brief Witness of a d that is not type 0, by exhaustive search.
+ * @brief Witness of a d that is not type P, by exhaustive search.
  *
  * @param w Set to the first witness found, if any.
  * @return true if a witness was found, i.e. d is not FS; false if d is
  *         proven FS.
  */
-bool has_type_1_witness(uint64_t d, Form *w);
+bool has_type_e_witness(uint64_t d, Form *w);
 
 /**
  * @brief Check that f is a witness for d: 0 < b < a < c, 4ac = b^2 + d and

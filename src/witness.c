@@ -69,7 +69,7 @@ int main(int argc, char *argv[])
         fprintf(stderr, "%s covers [%" PRIu64 ", %" PRIu64 "], not %" PRIu64 "\n", chunk, h.d_min, h.d_max, d);
         return 1;
     }
-    // Type 0 witnesses are only recomputed right with the same primes
+    // Type P witnesses are only recomputed right with the same primes
     if (h.num_primes != forms_num_primes())
     {
         fprintf(stderr, "%s was built with %d primes, this program with %d\n", chunk, h.num_primes, forms_num_primes());
@@ -102,9 +102,9 @@ int main(int argc, char *argv[])
         w.b = b;
         w.c = (int64_t)(((uint64_t)b * b + d) / (4 * (uint64_t)a));
     }
-    else if (!has_type_0_witness(d, &w))
+    else if (!has_type_p_witness(d, &w))
     {
-        fprintf(stderr, "%s has no record for %" PRIu64 ", which is not type 0\n", chunk, d);
+        fprintf(stderr, "%s has no record for %" PRIu64 ", which is not type P\n", chunk, d);
         return 1;
     }
     if (!is_witness(d, w)) // e.g. a corrupted record

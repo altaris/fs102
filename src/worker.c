@@ -15,7 +15,7 @@
 /**
  * @brief Check whether -d is a nonzero square mod one of PRIMES[i_from .. i_to - 1].
  *
- * For d >= FAST_D_MIN, this is exactly whether d has a type 0 witness at one
+ * For d >= FAST_D_MIN, this is exactly whether d has a type P witness at one
  * of these primes. Kept here rather than in forms.c so that it is inlined in
  * the hot loop of scan_large(), with each PRIMES[i] a compile-time constant.
  *
@@ -56,7 +56,7 @@ static void write_fs_record(FILE *f, uint64_t d)
 /**
  * @brief Scan [d_start, d_end], for d < FAST_D_MIN.
  *
- * Checks every valid d for a type 0 witness.
+ * Checks every valid d for a type P witness.
  *
  * @param d_start Must be 0 or 3 mod 4.
  */
@@ -65,9 +65,9 @@ static void scan_small(FILE *f, uint64_t d_start, uint64_t d_end)
     Form w;
     for (uint64_t d = d_start; d <= d_end; d += (d % 4 == 3) ? 1 : 3)
     {
-        if (has_type_0_witness(d, &w))
+        if (has_type_p_witness(d, &w))
             continue;
-        if (has_type_1_witness(d, &w))
+        if (has_type_e_witness(d, &w))
             dataset_write_record(f, d, (uint32_t)w.a, (uint32_t)w.b);
         else
             write_fs_record(f, d);
@@ -78,7 +78,7 @@ static void scan_small(FILE *f, uint64_t d_start, uint64_t d_end)
  * @brief Scan [d_start, d_end], for d >= FAST_D_MIN.
  *
  * Only visits the d that the wheel primes cannot rule out (any other d has a
- * type 0 witness at a wheel prime), and checks them against the filter primes,
+ * type P witness at a wheel prime), and checks them against the filter primes,
  * then the remaining primes.
  */
 static void scan_large(FILE *f, uint64_t d_start, uint64_t d_end)
@@ -99,7 +99,7 @@ static void scan_large(FILE *f, uint64_t d_start, uint64_t d_end)
                 continue;
             if (is_nonzero_square(d, WHEEL_PRIMES + FILTER_PRIMES, NUM_PRIMES))
                 continue;
-            if (has_type_1_witness(d, &w))
+            if (has_type_e_witness(d, &w))
                 dataset_write_record(f, d, (uint32_t)w.a, (uint32_t)w.b);
             else
                 write_fs_record(f, d);

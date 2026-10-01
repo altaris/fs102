@@ -4,7 +4,7 @@
 /*
  * Witness dataset files. The header holds d_min, d_max (64 bits each) and the
  * number of primes in P (8 bits). The body holds the records, each d (64
- * bits), a (32 bits) and b (32 bits), in increasing order of d: a type 1 d with
+ * bits), a (32 bits) and b (32 bits), in increasing order of d: a type E d with
  * its witness (a, b, (b^2 + d) / 4a), or an FS d as (d, 0, 0). The file ends
  * with a trailer of 128 set bits. All integers are unsigned, little-endian.
  */

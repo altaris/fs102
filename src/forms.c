@@ -42,15 +42,15 @@ int forms_num_primes(void)
 }
 
 /**
- * The type 0 witness at p is (p, |b|, c) with b^2 = -d mod p, b in (-p, p)
+ * The type P witness at p is (p, |b|, c) with b^2 = -d mod p, b in (-p, p)
  * with the parity of d, and c = (b^2 + d) / 4p, provided that 0 < |b| < p < c.
  * It is then reduced, and primitive since p is prime and does not divide b.
  * Both roots of -d mod p give the same |b|.
  *
- * For d >= FAST_D_MIN, c > p always holds, so d is type 0 iff -d is a nonzero
+ * For d >= FAST_D_MIN, c > p always holds, so d is type P iff -d is a nonzero
  * square mod some prime of PRIMES.
  */
-bool has_type_0_witness(uint64_t d, Form *w)
+bool has_type_p_witness(uint64_t d, Form *w)
 {
     for (int i = 0; i < NUM_PRIMES; ++i)
     {
@@ -77,7 +77,7 @@ bool has_type_0_witness(uint64_t d, Form *w)
  * Exhaustively searches reduced forms with 3a^2 < d for a primitive
  * asymmetric one.
  */
-bool has_type_1_witness(uint64_t d, Form *w)
+bool has_type_e_witness(uint64_t d, Form *w)
 {
     // Largest a with 3a^2 < d: the floating point estimate can be off by one
     // for large d, so it is corrected with exact integer arithmetic

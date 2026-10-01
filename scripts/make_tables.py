@@ -161,7 +161,7 @@ def header(
 #include <stdint.h>
 
 /**
- * The NUM_PRIMES primes of the type 0 checks, in increasing order.
+ * The NUM_PRIMES primes of the type P checks, in increasing order.
  */
 #define NUM_PRIMES {len(primes)}
 #define MAX_PRIME {max_prime}
@@ -197,7 +197,7 @@ static const uint32_t WHEEL_OFFSETS[NUM_WHEEL_OFFSETS] = {{{offsets_body}}};
 static const uint64_t FILTER_BITS[{len(filter_words)}] = {{{filter_body}}};
 
 /**
- * For d > 4p^2, the type 0 check at p reduces to "is -d a nonzero square
+ * For d > 4p^2, the type P check at p reduces to "is -d a nonzero square
  * mod p": with b a root, parity-matched to d, the form (p, b, (b^2 + d) / 4p)
  * has c > p since d > 4p^2, so it is a witness iff 0 < |b| < p, i.e. iff p
  * does not divide d (otherwise b = 0 or |b| = p). Above FAST_D_MIN this holds
