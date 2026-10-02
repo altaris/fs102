@@ -1,24 +1,28 @@
-CC := gcc
+CC := clang
+PROFDATA := llvm-profdata
 OPT_FLAGS := -O3 -march=native -funroll-loops -std=c99
 
-# Code compiled into the worker along with src/worker.c
 COMMON_SRC := src/forms.c src/dataset.c
 COMMON_HDR := src/forms.h src/dataset.h src/tables.h
 
+WHEEL_PRIMES := 8
+FILTER_PRIMES := 4
+
 all: worker
 
-worker: src/worker.c $(COMMON_SRC) $(COMMON_HDR)
-	$(CC) $(OPT_FLAGS) $(CFLAGS) src/worker.c $(COMMON_SRC) -lm -o $@
+worker: src/worker.c $(COMMON_SRC) $(COMMON_HDR) worker.prof
+	$(CC) $(OPT_FLAGS) $(CFLAGS) -fprofile-instr-use=worker.prof src/worker.c $(COMMON_SRC) -lm -o $@
 
-# The square roots mod each prime, committed: `make roots` regenerates them
-ROOT_FILES := $(wildcard roots/*.txt)
+PGO_TRAINING_CHUNK := 500000000000000000 500000019999999999
+worker.prof: src/worker.c $(COMMON_SRC) $(COMMON_HDR)
+	$(CC) $(OPT_FLAGS) $(CFLAGS) -fprofile-instr-generate src/worker.c $(COMMON_SRC) -lm -o worker-instr
+	LLVM_PROFILE_FILE=worker.profraw ./worker-instr $(PGO_TRAINING_CHUNK) /dev/null > /dev/null
+	$(PROFDATA) merge -o $@ worker.profraw
+	rm -f worker-instr worker.profraw
 
-# The wheel is built over the 8 smallest primes (3 .. 23), and the next 4
-# (29 31 37 41) are checked with one lookup. tables.h depends on the Makefile
-# so that changing these rebuilds it.
-src/tables.h: scripts/make_tables.py $(ROOT_FILES) Makefile
-	-rm src/tables.h
-	uv run scripts/make_tables.py --roots-dir roots --wheel-primes 8 --filter-primes 4 --output $@
+src/tables.h: scripts/make_tables.py $(wildcard roots/*.txt)
+	@-rm src/tables.h
+	uv run scripts/make_tables.py --roots-dir roots --wheel-primes $(WHEEL_PRIMES) --filter-primes $(FILTER_PRIMES) --output $@
 
 roots: scripts/compute_roots.sh scripts/compute_roots.py
 	sh scripts/compute_roots.sh
@@ -28,6 +32,6 @@ lint:
 	uvx ruff check --fix scripts/*.py
 
 clean:
-	rm -f worker src/tables.h
+	-rm -f worker worker.prof src/tables.h
 
-.PHONY: all lint clean roots
+.PHONY: lint clean roots
