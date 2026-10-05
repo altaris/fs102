@@ -13,11 +13,12 @@
 #endif
 
 /**
- * @brief Check whether -d is a nonzero square mod one of PRIMES[i_from .. i_to - 1].
+ * @brief Check whether d has a type P witness at one of PRIMES[i_from .. i_to - 1].
  *
- * For d >= FAST_D_MIN, this is exactly whether d has a type P witness at one
- * of these primes. Kept here rather than in forms.c so that it is inlined in
- * the hot loop of scan_large(), with each PRIMES[i] a compile-time constant.
+ * Only valid for d >= FAST_D_MIN, where it reduces to whether -d is a nonzero
+ * square mod one of these primes; has_type_p_witness() works for every d. Kept
+ * here rather than in forms.c so that it is inlined in the hot loop of
+ * scan_large(), with each PRIMES[i] a compile-time constant.
  *
  * Each prime rules d out with probability about 1/2, so branching on every
  * prime is mispredicted half the time: the primes are checked branch-free in
@@ -25,7 +26,7 @@
  * square mod p iff NUM_ROOTS[i][r] = 2, since r = 0 has the single root 0.
  */
 #define SQUARE_GROUP 4
-static inline bool is_nonzero_square(uint64_t d, int i_from, int i_to)
+static inline bool has_type_p_witness_fast(uint64_t d, int i_from, int i_to)
 {
 #pragma GCC unroll 64
     for (int i = i_from; i < i_to; i += SQUARE_GROUP)
@@ -128,7 +129,7 @@ static void scan_large(FILE *f, uint64_t d_start, uint64_t d_end)
             r = d % FILTER_M;
             if ((FILTER_BITS[r / 64] >> (r % 64)) & 1)
                 continue;
-            if (is_nonzero_square(d, WHEEL_PRIMES + FILTER_PRIMES, NUM_PRIMES))
+            if (has_type_p_witness_fast(d, WHEEL_PRIMES + FILTER_PRIMES, NUM_PRIMES))
                 continue;
             if (has_type_e_witness(d, &w))
                 dataset_write_record(f, d, (uint32_t)w.a, (uint32_t)w.b);

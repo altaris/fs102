@@ -29,6 +29,9 @@ int forms_num_primes(void);
 /**
  * @brief Check whether d has a type P witness, at some prime of PRIMES.
  *
+ * Valid for every d, unlike the worker's has_type_p_witness_fast(), which
+ * needs d >= FAST_D_MIN.
+ *
  * @return true iff d is type P.
  */
 bool has_type_p_witness(uint64_t d);
