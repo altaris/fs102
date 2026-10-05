@@ -50,7 +50,7 @@ int forms_num_primes(void)
  * For d >= FAST_D_MIN, c > p always holds, so d is type P iff -d is a nonzero
  * square mod some prime of PRIMES.
  */
-bool has_type_p_witness(uint64_t d, Form *w)
+bool has_type_p_witness(uint64_t d)
 {
     for (int i = 0; i < NUM_PRIMES; ++i)
     {
@@ -63,12 +63,7 @@ bool has_type_p_witness(uint64_t d, Form *w)
             abs_b = p - abs_b;
         uint64_t c = (abs_b * abs_b + d) / (4 * p); // fits: abs_b < p, d <= 1e19
         if (c > p)
-        {
-            w->a = (int64_t)p;
-            w->b = (int64_t)abs_b;
-            w->c = (int64_t)c;
             return true;
-        }
     }
     return false;
 }

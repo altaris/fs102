@@ -70,7 +70,7 @@ static void climb_c2_chain(FILE *f, uint64_t d)
     while (d <= D_MAX_LIMIT / 4) // 4d <= D_MAX_LIMIT, without overflow
     {
         d *= 4;
-        if (d < FAST_D_MIN || has_type_p_witness(d, &w))
+        if (d < FAST_D_MIN || has_type_p_witness(d))
             return;
         if (has_type_e_witness(d, &w))
         {
@@ -93,7 +93,7 @@ static void scan_small(FILE *f, uint64_t d_start, uint64_t d_end)
     Form w;
     for (uint64_t d = d_start; d <= d_end; d += (d % 4 == 3) ? 1 : 3)
     {
-        if (has_type_p_witness(d, &w))
+        if (has_type_p_witness(d))
             continue;
         if (has_type_e_witness(d, &w))
             dataset_write_record(f, d, (uint32_t)w.a, (uint32_t)w.b);
