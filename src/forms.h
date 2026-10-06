@@ -27,10 +27,10 @@ typedef struct
 int forms_num_primes(void);
 
 /**
- * @brief Check whether d has a type P witness, at some prime of PRIMES.
+ * @brief Check whether d has a type P witness, at 2 or at some prime of PRIMES.
  *
  * Valid for every d, unlike the worker's has_type_p_witness_fast(), which
- * needs d >= FAST_D_MIN.
+ * needs d >= FAST_D_MIN and only checks odd primes.
  *
  * @return true iff d is type P.
  */

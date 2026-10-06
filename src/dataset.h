@@ -3,7 +3,7 @@
 
 /*
  * Witness dataset files. The header holds d_min, d_max (64 bits each) and the
- * number of primes in P (8 bits). The body holds the records, each d (64
+ * number of odd primes in P (8 bits); the type P test at 2 is always used. The body holds the records, each d (64
  * bits), a (32 bits) and b (32 bits): a type E d with its witness
  * (a, b, (b^2 + d) / 4a), or an FS d as (d, 0, 0). They are the records of the
  * d whose chain starts in [d_min, d_max], the start of the chain being the

@@ -110,7 +110,8 @@ static void scan_small(FILE *f, uint64_t d_start, uint64_t d_end)
  * @brief Scan [d_start, d_end], for d >= FAST_D_MIN.
  *
  * Only visits the d that the wheel cannot rule out (any other d has a type P
- * witness at a wheel prime, or is type C2: d = 0, 12 mod 16, see make_tables.py),
+ * witness at 2 or at a wheel prime, or is type C2: d = 0, 12 mod 16, see
+ * make_tables.py),
  * and checks them against the filter primes, then the remaining primes.
  */
 static void scan_large(FILE *f, uint64_t d_start, uint64_t d_end)
