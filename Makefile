@@ -6,7 +6,6 @@ COMMON_SRC := src/forms.c src/dataset.c
 COMMON_HDR := src/forms.h src/dataset.h src/tables.h
 
 WHEEL_PRIMES := 8
-FILTER_PRIMES := 4
 
 all: worker
 
@@ -24,7 +23,7 @@ worker.profdata: src/worker.c $(COMMON_SRC) $(COMMON_HDR)
 
 src/tables.h: scripts/make_tables.py $(wildcard roots/*.txt)
 	@-rm src/tables.h
-	uv run scripts/make_tables.py --roots-dir roots --wheel-primes $(WHEEL_PRIMES) --filter-primes $(FILTER_PRIMES) --output $@
+	uv run scripts/make_tables.py --roots-dir roots --wheel-primes $(WHEEL_PRIMES) --output $@
 
 roots: scripts/compute_roots.sh scripts/compute_roots.py
 	sh scripts/compute_roots.sh

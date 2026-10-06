@@ -7,7 +7,6 @@ computed here. Everything else is derived from them.
 
 from collections.abc import Iterable
 from itertools import pairwise
-from math import prod
 from pathlib import Path
 
 import click
@@ -95,27 +94,6 @@ def wheel_offsets(
     return size, offsets
 
 
-def filter_bits(
-    filter_primes: list[int], all_roots: dict[int, list[list[int]]]
-) -> tuple[int, list[int]]:
-    """Return the filter modulus M and the filter bitmap, as 64-bit words.
-
-    Bit r (bit r % 64 of word r // 64) is set iff -r is a nonzero square mod
-    one of filter_primes, for r in [0, M) with M the product of filter_primes.
-    """
-    modulus = prod(filter_primes)
-    # rules_out[i][s]: -s is a nonzero square mod filter_primes[i]
-    rules_out = []
-    for p in filter_primes:
-        roots = all_roots[p]
-        rules_out.append([s != 0 and bool(roots[s]) for s in range(p)])
-    words = [0] * ((modulus + 63) // 64)
-    for r in range(modulus):
-        if any(rules_out[i][r % p] for i, p in enumerate(filter_primes)):
-            words[r // 64] |= 1 << (r % 64)
-    return modulus, words
-
-
 def c_uint_type(max_value: int) -> str:
     """Return the smallest C unsigned integer type holding max_value."""
     for bits in (8, 16, 32, 64):
@@ -134,12 +112,10 @@ def header(
     primes: list[int],
     all_roots: dict[int, list[list[int]]],
     n_wheel_primes: int,
-    n_filter_primes: int,
 ) -> str:
     """Return the contents of tables.h.
 
-    The wheel is built over the n_wheel_primes smallest primes, and the filter
-    over the n_filter_primes next ones.
+    The wheel is built over the n_wheel_primes smallest primes.
     """
     max_prime = max(primes)
     wheel_size, offsets = wheel_offsets(primes[:n_wheel_primes], all_roots)
@@ -153,8 +129,6 @@ def header(
             "use fewer wheel primes"
         )
         raise click.ClickException(msg)
-    filter_primes = primes[n_wheel_primes : n_wheel_primes + n_filter_primes]
-    filter_m, filter_words = filter_bits(filter_primes, all_roots)
     root_type = c_uint_type(max_prime - 1)
 
     # One row per prime, padded up to MAX_PRIME with empty root lists
@@ -169,7 +143,6 @@ def header(
     roots_body = c_array(roots_rows)
     num_roots_body = c_array(num_roots_rows)
     gaps_body = c_array(gaps)
-    filter_body = c_array(f"UINT64_C(0x{w:016x})" for w in filter_words)
 
     kept_percent = 100 * len(offsets) / wheel_size
     return f"""\
@@ -214,16 +187,6 @@ static const uint8_t NUM_ROOTS[NUM_PRIMES][MAX_PRIME] = {{{num_roots_body}}};
 static const uint16_t WHEEL_GAPS[NUM_WHEEL_OFFSETS] = {{{gaps_body}}};
 
 /**
- * Filter over the FILTER_PRIMES primes after the wheel
- * ({", ".join(map(str, filter_primes))}), with FILTER_M their product:
- * bit r of FILTER_BITS (bit r % 64 of FILTER_BITS[r / 64]) is set iff -r is
- * a nonzero square mod one of them, for r in [0, FILTER_M).
- */
-#define FILTER_PRIMES {n_filter_primes}
-#define FILTER_M UINT64_C({filter_m})
-static const uint64_t FILTER_BITS[{len(filter_words)}] = {{{filter_body}}};
-
-/**
  * For d > 4p^2, the type P check at p reduces to "is -d a nonzero square
  * mod p": with b a root, parity-matched to d, the form (p, b, (b^2 + d) / 4p)
  * has c > p since d > 4p^2, so it is a witness iff 0 < |b| < p, i.e. iff p
@@ -250,32 +213,25 @@ static const uint64_t FILTER_BITS[{len(filter_words)}] = {{{filter_body}}};
     help="Number of smallest primes the wheel is built over",
 )
 @click.option(
-    "--filter-primes",
-    "n_filter_primes",
-    type=click.IntRange(min=0),
-    required=True,
-    help="Number of primes after the wheel checked with one lookup",
-)
-@click.option(
     "--output",
     type=click.Path(dir_okay=False, path_type=Path),
     default="tables.h",
     help="Generated header (default: tables.h)",
 )
 def main(
-    roots_dir: Path, n_wheel_primes: int, n_filter_primes: int, output: Path
+    roots_dir: Path, n_wheel_primes: int, output: Path
 ) -> None:
     """Generate the tables for the primes of the roots directory."""
     primes = find_primes(roots_dir)
-    if n_wheel_primes + n_filter_primes > len(primes):
+    if n_wheel_primes > len(primes):
         msg = (
-            f"{roots_dir} has {len(primes)} primes, the wheel and the filter "
-            f"need {n_wheel_primes + n_filter_primes}"
+            f"{roots_dir} has {len(primes)} primes, the wheel needs "
+            f"{n_wheel_primes}"
         )
         raise click.ClickException(msg)
     all_roots = {p: read_roots(roots_dir, p) for p in primes}
     output.write_text(
-        header(primes, all_roots, n_wheel_primes, n_filter_primes)
+        header(primes, all_roots, n_wheel_primes)
     )
 
 

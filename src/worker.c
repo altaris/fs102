@@ -123,13 +123,12 @@ static void scan_small(FILE *f, uint64_t d_start, uint64_t d_end)
  *
  * Only visits the d that the wheel cannot rule out (any other d has a type P
  * witness at 2 or at a wheel prime, or is type C2: d = 0, 12 mod 16, or type
- * C3: d = 0 mod 9, see make_tables.py),
- * and checks them against the filter primes, then the remaining primes.
+ * C3: d = 0 mod 9, see make_tables.py), and checks them against the remaining
+ * primes.
  */
 static void scan_large(FILE *f, uint64_t d_start, uint64_t d_end)
 {
     Form w;
-    uint64_t r;
     for (uint64_t base = d_start - d_start % WHEEL_SIZE; base <= d_end; base += WHEEL_SIZE)
     {
         uint64_t d = base + WHEEL_FIRST;
@@ -139,10 +138,7 @@ static void scan_large(FILE *f, uint64_t d_start, uint64_t d_end)
                 continue;
             if (d > d_end)
                 return;
-            r = d % FILTER_M;
-            if ((FILTER_BITS[r / 64] >> (r % 64)) & 1)
-                continue;
-            if (has_type_p_witness_fast(d, WHEEL_PRIMES + FILTER_PRIMES, NUM_PRIMES))
+            if (has_type_p_witness_fast(d, WHEEL_PRIMES, NUM_PRIMES))
                 continue;
             if (has_type_e_witness(d, &w))
                 dataset_write_record(f, d, (uint32_t)w.a, (uint32_t)w.b);
