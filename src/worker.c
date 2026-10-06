@@ -76,24 +76,32 @@ static bool check_constructively(FILE *f, uint64_t d)
 }
 
 /**
- * @brief Check the chain 4d, 16d, ... above the FS value d, up to D_MAX_LIMIT.
+ * @brief Check the values 4^a 9^b d above the FS value d, up to D_MAX_LIMIT.
  *
- * The wheel skips the type C2 values, which are not FS as soon as their
- * quarter is not. So when d is FS, 4d has to be checked directly, and so on as
- * long as the values are FS: a value that is not FS ends the chain. A 4d below
- * FAST_D_MIN is not skipped, so scan_small() checks it directly instead.
+ * The wheel skips the type C2 and type C3 values, which are not FS as soon as
+ * their quarter, resp. ninth, is not. So when d is FS, 9d and 4d have to be
+ * checked directly, and so on from each of them that is FS: a value that is
+ * not FS ends its branch. A value below FAST_D_MIN is not skipped, so
+ * scan_small() checks it directly instead, and climbs from it.
+ *
+ * To check each value once, a skipped value comes from its parent: its ninth
+ * if 9 divides it, else its quarter. So 9d comes from d, and 4d only if 9 does
+ * not divide d (otherwise it comes from 4d / 9). The recursion is at most
+ * log_4(D_MAX_LIMIT) < 32 deep.
  *
  * The records go to f with the others, so that a dataset file holds the
- * records of the d whose chain starts in its range, not in increasing order.
+ * records of the d whose root is in its range, not in increasing order (the
+ * root of d being the first of d, its parent, its parent's parent, ... that is
+ * not skipped).
  */
-static void climb_c2_chain(FILE *f, uint64_t d)
+static void climb_chains(FILE *f, uint64_t d)
 {
-    while (d <= D_MAX_LIMIT / 4) // 4d <= D_MAX_LIMIT, without overflow
-    {
-        d *= 4;
-        if (d < FAST_D_MIN || !check_constructively(f, d))
-            return;
-    }
+    // 9d <= D_MAX_LIMIT, without overflow
+    if (d <= D_MAX_LIMIT / 9 && 9 * d >= FAST_D_MIN && check_constructively(f, 9 * d))
+        climb_chains(f, 9 * d);
+    // 4d <= D_MAX_LIMIT, without overflow
+    if (d % 9 != 0 && d <= D_MAX_LIMIT / 4 && 4 * d >= FAST_D_MIN && check_constructively(f, 4 * d))
+        climb_chains(f, 4 * d);
 }
 
 /**
@@ -107,15 +115,15 @@ static void scan_small(FILE *f, uint64_t d_start, uint64_t d_end)
 {
     for (uint64_t d = d_start; d <= d_end; d += (d % 4 == 3) ? 1 : 3)
         if (check_constructively(f, d))
-            climb_c2_chain(f, d);
+            climb_chains(f, d);
 }
 
 /**
  * @brief Scan [d_start, d_end], for d >= FAST_D_MIN.
  *
  * Only visits the d that the wheel cannot rule out (any other d has a type P
- * witness at 2 or at a wheel prime, or is type C2: d = 0, 12 mod 16, see
- * make_tables.py),
+ * witness at 2 or at a wheel prime, or is type C2: d = 0, 12 mod 16, or type
+ * C3: d = 0 mod 9, see make_tables.py),
  * and checks them against the filter primes, then the remaining primes.
  */
 static void scan_large(FILE *f, uint64_t d_start, uint64_t d_end)
@@ -141,7 +149,7 @@ static void scan_large(FILE *f, uint64_t d_start, uint64_t d_end)
             else
             {
                 write_fs_record(f, d);
-                climb_c2_chain(f, d);
+                climb_chains(f, d);
             }
         }
     }

@@ -7,14 +7,14 @@ symmetry. The 101 known ones go up to $D = 7392$. This repository checks, with
 elementary arguments on reduced forms only, that there are no others up to
 $D = 10^{19}$, and keeps a checkable proof for every $D$.
 
-## Witnesses, type P, type C2 and type E
+## Witnesses, type P, type C2, type C3 and type E
 
 $\Delta = -D$ is not FS if and only if it has a _witness_: integers $(a, b, c)$
 with
 
 $$0 < b < a < c, \qquad 4ac = b^2 + D, \qquad \gcd(a, b, c) = 1.$$
 
-We sort discriminants into 4 types, each excluding the previous ones:
+We sort discriminants into 5 types, each excluding the previous ones:
 
 - **Fully symmetric**.
 - **Type P**: $D$ has a witness with $a = p \in P$, where $P$ is the set of
@@ -22,6 +22,9 @@ We sort discriminants into 4 types, each excluding the previous ones:
 - **Type C2**: $D \geq 252005$ and $2$ divides the conductor of $\Delta$. This
   is equivalent to the condition that $D \equiv 0, 12 \bmod 16$. If $\Delta / 4$
   is not FS, neither is $\Delta$.
+- **Type C3**: $D \geq 252005$ and $3$ divides the conductor of $\Delta$. This
+  is equivalent to the condition that $D \equiv 0 \bmod 9$. If $\Delta / 9$ is
+  not FS, neither is $\Delta$.
 - **Type E**: otherwise. A witness is then found by an exhaustive search.
 
 ### Checking a type P witness
@@ -50,19 +53,22 @@ $2x^2 + xy + cy^2$ with $c = (D + 1)/8$. Indeed $8$ divides $D + 1$,
 $0 < 1 < 2 < c$, and $b = 1$ makes it primitive. The exceptions $D = 7$ and
 $D = 15$ are FS.
 
-### Checking a type C2 discriminant
+### Checking a type C2 or C3 discriminant
 
-Follow $D \to D/4 \to D/16 \to \dots$ while the value is type C2. The chain ends
-at some $D' = D/4^k$. If it is of type P or E, it is not FS, and then neither is
-$D$. Note that $D'$ cannot be one of the known 101 FSD. By definition, a C2
-discriminant $D$ has magnitude $\geq 252005$, and so
-$D/4 \geq 252005 / 4 > 7392$.
+The _parent_ of a type C2 or C3 $D$ is $D/9$ if $9$ divides $D$, and $D/4$
+otherwise. Follow $D \to$ its parent $\to$ its parent's parent $\to \dots$
+while the value is type C2 or C3. The chain ends at some $D'$, the _root_ of
+$D$. If it is of type P or E, it is not FS, and then neither is $D$. Note that
+$D'$ cannot be one of the known 101 FSD. By definition, a C2 or C3
+discriminant $D$ has magnitude $\geq 252005$, and so its parent is
+$\geq 252005 / 9 > 7392$.
 
 However, if $D'$ is FS, then $D$ could be FS too. This is why, whenever the
-worker finds an FS value $F$ with $4F \geq 252005$, it checks $4F$ directly
-right away, then $16F$ if $4F$ happens to be FS, and so on until $10^{19}$
-is reached or a non-FS discriminant is found. Good to note that since
-$252005 / 4 > 7392$, this search never happens with the known 101 FSDs.
+worker finds an FS value $F$, it checks right away the values $9F$, and $4F$
+if $9$ does not divide $F$, that are $\geq 252005$ (and $\leq 10^{19}$), then
+climbs the same way from each of them that happens to be FS. This reaches each
+$4^a 9^b F$ once, from its parent. Good to note that since
+$252005 / 9 > 7392$, this search never happens with the known 101 FSDs.
 
 ### Checking a type E witness
 
@@ -71,10 +77,9 @@ Type E discriminants, along with a witness, are stored in a database that
 
 `scripts/orchestrator.py` runs the worker over chunks $[c_s, c_e]$ of
 discriminant magnitude $D$, and the worker records the $D$ that are neither type
-P nor type C2, the $D < 252005$, and the $D$ it checks when climbing a chain. So
-a chunk
-file holds the records of the $D$ whose chain starts in $[c_s, c_e]$, the start
-being the first of $D, D/4, D/16, \dots$ that is not type C2.
+P nor type C2 nor type C3, the $D < 252005$, and the $D$ it checks when
+climbing a chain. So a chunk file holds the records of the $D$ whose root is in
+$[c_s, c_e]$.
 
 | Part    | Size          | Content                                                                                                 |
 | ------- | ------------- | ------------------------------------------------------------------------------------------------------- |
@@ -86,7 +91,7 @@ A type E $D$ is recorded as $(D, a, b)$. The witness is of course
 $a x^2 + b x y + c y^2$ where $c = (b^2 + D)/4a$. A fully symmetric $D$ is
 recorded as $(D, 0, 0)$. A type P $D < 252005$ is recorded with its type P
 witness, since it is computed anyway. A larger type P $D$ has no record, since
-its witness is recomputed as above, and neither has a type C2 $D$, unless the
+its witness is recomputed as above, and neither has a type C2 or C3 $D$, unless the
 worker checked it when climbing a chain, in which case it is recorded with its
 witness. The fully symmetric
 discriminants are also stored in `results/fsd.txt`.

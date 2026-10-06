@@ -8,8 +8,9 @@
  * with its witness (a, b, (b^2 + d) / 4a), or an FS d as (d, 0, 0). The d with
  * a witness are the type E ones, and the type P ones checked constructively:
  * those below FAST_D_MIN, and those reached when climbing a chain. They are the records of the
- * d whose chain starts in [d_min, d_max], the start of the chain being the
- * first of d, d / 4, d / 16, ... that is not type C2. They are not in
+ * d whose root is in [d_min, d_max], the root being the first of d, its
+ * parent, its parent's parent, ... that is neither type C2 nor type C3, where
+ * the parent of d is d / 9 if 9 divides d, else d / 4. They are not in
  * increasing order. The file ends with a trailer of 128 set bits. All integers
  * are unsigned, little-endian.
  */

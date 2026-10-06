@@ -54,33 +54,44 @@ def wheel_offsets(
 
     The kept offsets are the k in [0, wheel size) with k = 0, 3 mod 4, k not
     0, 12 mod 16 (type C2: -k / 4 is a discriminant), k not 7 mod 8 (type P
-    at 2, see has_type_p_witness() in forms.c), and -k a zero or non-square
-    mod each wheel prime. Builds the wheel one prime at a time:
-    each prime p extends the offsets o mod M to o + k * M mod M * p for k in
-    [0, p), keeping those p does not rule out.
+    at 2, see has_type_p_witness() in forms.c), k not 0 mod 9 (type C3: -k / 9
+    is a discriminant), and -k a zero or non-square mod each wheel prime. The
+    wheel size is thus 16 * 3 times the product of the wheel primes. Builds the
+    wheel one modulus at a time, 9 for the wheel prime 3: each modulus m
+    extends the offsets o mod M to o + k * M mod M * m for k in [0, m),
+    keeping those m does not rule out.
     """
+    if wheel_primes[:1] != [3]:
+        msg = "The wheel needs 3, for the residues mod 9"
+        raise click.ClickException(msg)
     # The residues mod 16 that are
-    # - 0, 3 mod 4 (valid discriminant)
-    # but not 0, 12 mod 16 (would have 4|D and D/4 a valid discriminant)
-    # and not 7, 15 mod 16, i.e. 7 mod 8 (type P at 2, Swift test (a))
+    # - 0, 3 mod 4 (valid discriminant) but NOT
+    # - 0, 12 mod 16 (would have 4|D and D/4 a valid discriminant)
+    # - 7, 15 mod 16, i.e. 7 mod 8 (type P at p=2, Swift test (a))
     size = 16
     offsets = [3, 4, 8, 11]
     for p in wheel_primes:
         roots = all_roots[p]
         # r = 0 or -r a non-square mod p
         kept_residues = [r for r in range(p) if r == 0 or not roots[r]]
-        by_residue: list[list[int]] = [[] for _ in range(p)]
+        m = p
+        if p == 3:
+            # Lift to mod 9, and drop 0 mod 9 (would have 9|D and D/9 a valid
+            # discriminant)
+            m = 9
+            kept_residues = [r for r in range(1, 9) if r % 3 in kept_residues]
+        by_residue: list[list[int]] = [[] for _ in range(m)]
         for o in offsets:
-            by_residue[o % p].append(o)
+            by_residue[o % m].append(o)
         next_offsets = []
-        for k in range(p):
+        for k in range(m):
             shift = k * size
             for r in kept_residues:
                 next_offsets.extend(
-                    o + shift for o in by_residue[(r - shift) % p]
+                    o + shift for o in by_residue[(r - shift) % m]
                 )
         offsets = sorted(next_offsets)
-        size *= p
+        size *= m
     return size, offsets
 
 
@@ -187,10 +198,11 @@ static const {root_type} ROOTS[NUM_PRIMES][MAX_PRIME][2] = {{{roots_body}}};
 static const uint8_t NUM_ROOTS[NUM_PRIMES][MAX_PRIME] = {{{num_roots_body}}};
 
 /**
- * Wheel over 16 and the first WHEEL_PRIMES primes: its NUM_WHEEL_OFFSETS
+ * Wheel over 16, 9 and the next WHEEL_PRIMES - 1 primes: its NUM_WHEEL_OFFSETS
  * offsets are the k in [0, WHEEL_SIZE) with k = 0, 3 mod 4, k not 0, 12 mod 16
- * (type C2), k not 7 mod 8 (type P at 2) and -k a zero or non-square mod each
- * wheel prime ({kept_percent:.2f}% of d kept). To save memory, they are stored
+ * (type C2), k not 7 mod 8 (type P at 2), k not 0 mod 9 (type C3) and -k a
+ * zero or non-square mod each wheel prime ({kept_percent:.2f}% of d kept).
+ * To save memory, they are stored
  * as gaps: the first offset is WHEEL_FIRST, and WHEEL_GAPS[k] is the gap from
  * the k-th offset to the next one, the last gap wrapping around to WHEEL_FIRST
  * + WHEEL_SIZE.
