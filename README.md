@@ -17,8 +17,8 @@ $$0 < b < a < c, \qquad 4ac = b^2 + D, \qquad \gcd(a, b, c) = 1.$$
 We sort discriminants into 4 types, each excluding the previous ones:
 
 - **Fully symmetric**.
-- **Type P**: $D$ has a witness with $a = p \in P$, where $P$ is the set of the
-  53 smallest odd primes $3, 5, \dots, 251$.
+- **Type P**: $D$ has a witness with $a = p \in P$, where $P$ is the set of
+  $2$ and the 53 smallest odd primes $3, 5, \dots, 251$.
 - **Type C2**: $D \geq 252005$ and $2$ divides the conductor of $\Delta$. This
   is equivalent to the condition that $D \equiv 0, 12 \bmod 16$. If $\Delta / 4$
   is not FS, neither is $\Delta$.
@@ -44,6 +44,12 @@ with
 
 For smaller $D$, this is a witness as soon as $c > p$.
 
+For $p = 2$, this is Swift's test (a) (J. D. Swift, _Bull. Amer. Math. Soc._
+54 (1948), 560–561): if $D \equiv 7 \bmod 8$ and $D > 15$, the witness is
+$2x^2 + xy + cy^2$ with $c = (D + 1)/8$. Indeed $8$ divides $D + 1$,
+$0 < 1 < 2 < c$, and $b = 1$ makes it primitive. The exceptions $D = 7$ and
+$D = 15$ are FS.
+
 ### Checking a type C2 discriminant
 
 Follow $D \to D/4 \to D/16 \to \dots$ while the value is type C2. The chain ends
@@ -65,18 +71,22 @@ Type E discriminants, along with a witness, are stored in a database that
 
 `scripts/orchestrator.py` runs the worker over chunks $[c_s, c_e]$ of
 discriminant magnitude $D$, and the worker records the $D$ that are neither type
-P nor type C2, along with the $D$ it checks when climbing a chain. So a chunk
+P nor type C2, the $D < 252005$, and the $D$ it checks when climbing a chain. So
+a chunk
 file holds the records of the $D$ whose chain starts in $[c_s, c_e]$, the start
 being the first of $D, D/4, D/16, \dots$ that is not type C2.
 
-| Part    | Size          | Content                                                                         |
-| ------- | ------------- | ------------------------------------------------------------------------------- |
-| header  | 17 bytes      | $c_s$ and $c_e$ (64 bits each), number of primes (8 bits) used to define type P |
-| records | 16 bytes each | $D$ (64 bits), $a$ and $b$ (32 bits each), in no particular order               |
-| trailer | 16 bytes      | 128 bits of just `1`'s                                                          |
+| Part    | Size          | Content                                                                                                 |
+| ------- | ------------- | ------------------------------------------------------------------------------------------------------- |
+| header  | 17 bytes      | $c_s$ and $c_e$ (64 bits each), number of odd primes (8 bits) used to define type P; $2$ is always used |
+| records | 16 bytes each | $D$ (64 bits), $a$ and $b$ (32 bits each), in no particular order                                       |
+| trailer | 16 bytes      | 128 bits of just `1`'s                                                                                  |
 
 A type E $D$ is recorded as $(D, a, b)$. The witness is of course
 $a x^2 + b x y + c y^2$ where $c = (b^2 + D)/4a$. A fully symmetric $D$ is
-recorded as $(D, 0, 0)$. A type P $D$ has no record, and neither has a type C2
-$D$, unless the worker checked it when climbing a chain. The fully symmetric
+recorded as $(D, 0, 0)$. A type P $D < 252005$ is recorded with its type P
+witness, since it is computed anyway. A larger type P $D$ has no record, since
+its witness is recomputed as above, and neither has a type C2 $D$, unless the
+worker checked it when climbing a chain, in which case it is recorded with its
+witness. The fully symmetric
 discriminants are also stored in `results/fsd.txt`.

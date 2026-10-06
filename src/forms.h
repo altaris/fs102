@@ -27,7 +27,11 @@ typedef struct
 int forms_num_primes(void);
 
 /**
- * @brief Type P witness of d, at the first prime of PRIMES that gives one.
+ * @brief Type P witness of d, at 2 or else at the first prime of PRIMES that
+ *        gives one.
+ *
+ * Valid for every d, unlike the worker's has_type_p_witness_fast(), which
+ * needs d >= FAST_D_MIN, only checks odd primes and returns no witness.
  *
  * @param w Set to the witness, if any.
  * @return true iff d is type P.

@@ -13,11 +13,12 @@
 #endif
 
 /**
- * @brief Check whether -d is a nonzero square mod one of PRIMES[i_from .. i_to - 1].
+ * @brief Check whether d has a type P witness at one of PRIMES[i_from .. i_to - 1].
  *
- * For d >= FAST_D_MIN, this is exactly whether d has a type P witness at one
- * of these primes. Kept here rather than in forms.c so that it is inlined in
- * the hot loop of scan_large(), with each PRIMES[i] a compile-time constant.
+ * Only valid for d >= FAST_D_MIN, where it reduces to whether -d is a nonzero
+ * square mod one of these primes; has_type_p_witness() works for every d. Kept
+ * here rather than in forms.c so that it is inlined in the hot loop of
+ * scan_large(), with each PRIMES[i] a compile-time constant.
  *
  * Each prime rules d out with probability about 1/2, so branching on every
  * prime is mispredicted half the time: the primes are checked branch-free in
@@ -25,7 +26,7 @@
  * square mod p iff NUM_ROOTS[i][r] = 2, since r = 0 has the single root 0.
  */
 #define SQUARE_GROUP 4
-static inline bool is_nonzero_square(uint64_t d, int i_from, int i_to)
+static inline bool has_type_p_witness_fast(uint64_t d, int i_from, int i_to)
 {
 #pragma GCC unroll 64
     for (int i = i_from; i < i_to; i += SQUARE_GROUP)
@@ -54,6 +55,27 @@ static void write_fs_record(FILE *f, uint64_t d)
 }
 
 /**
+ * @brief Decide d with the type P and type E searches, and record the result.
+ *
+ * Records the type P witness if there is one, else the type E witness if there
+ * is one, else the FS record (d, 0, 0). Used where d is checked directly rather
+ * than through the wheel: for small d, and when climbing a chain.
+ *
+ * @return true iff d is FS.
+ */
+static bool check_constructively(FILE *f, uint64_t d)
+{
+    Form w;
+    if (has_type_p_witness(d, &w) || has_type_e_witness(d, &w))
+    {
+        dataset_write_record(f, d, (uint32_t)w.a, (uint32_t)w.b);
+        return false;
+    }
+    write_fs_record(f, d);
+    return true;
+}
+
+/**
  * @brief Check the chain 4d, 16d, ... above the FS value d, up to D_MAX_LIMIT.
  *
  * The wheel skips the type C2 values, which are not FS as soon as their
@@ -66,50 +88,34 @@ static void write_fs_record(FILE *f, uint64_t d)
  */
 static void climb_c2_chain(FILE *f, uint64_t d)
 {
-    Form w;
     while (d <= D_MAX_LIMIT / 4) // 4d <= D_MAX_LIMIT, without overflow
     {
         d *= 4;
-        if (d < FAST_D_MIN || has_type_p_witness(d, &w))
+        if (d < FAST_D_MIN || !check_constructively(f, d))
             return;
-        if (has_type_e_witness(d, &w))
-        {
-            dataset_write_record(f, d, (uint32_t)w.a, (uint32_t)w.b);
-            return;
-        }
-        write_fs_record(f, d);
     }
 }
 
 /**
  * @brief Scan [d_start, d_end], for d < FAST_D_MIN.
  *
- * Checks every valid d for a type P witness.
+ * Checks every valid d constructively, recording its witness or FS record.
  *
  * @param d_start Must be 0 or 3 mod 4.
  */
 static void scan_small(FILE *f, uint64_t d_start, uint64_t d_end)
 {
-    Form w;
     for (uint64_t d = d_start; d <= d_end; d += (d % 4 == 3) ? 1 : 3)
-    {
-        if (has_type_p_witness(d, &w))
-            continue;
-        if (has_type_e_witness(d, &w))
-            dataset_write_record(f, d, (uint32_t)w.a, (uint32_t)w.b);
-        else
-        {
-            write_fs_record(f, d);
+        if (check_constructively(f, d))
             climb_c2_chain(f, d);
-        }
-    }
 }
 
 /**
  * @brief Scan [d_start, d_end], for d >= FAST_D_MIN.
  *
  * Only visits the d that the wheel cannot rule out (any other d has a type P
- * witness at a wheel prime, or is type C2: d = 0, 12 mod 16, see make_tables.py),
+ * witness at 2 or at a wheel prime, or is type C2: d = 0, 12 mod 16, see
+ * make_tables.py),
  * and checks them against the filter primes, then the remaining primes.
  */
 static void scan_large(FILE *f, uint64_t d_start, uint64_t d_end)
@@ -128,7 +134,7 @@ static void scan_large(FILE *f, uint64_t d_start, uint64_t d_end)
             r = d % FILTER_M;
             if ((FILTER_BITS[r / 64] >> (r % 64)) & 1)
                 continue;
-            if (is_nonzero_square(d, WHEEL_PRIMES + FILTER_PRIMES, NUM_PRIMES))
+            if (has_type_p_witness_fast(d, WHEEL_PRIMES + FILTER_PRIMES, NUM_PRIMES))
                 continue;
             if (has_type_e_witness(d, &w))
                 dataset_write_record(f, d, (uint32_t)w.a, (uint32_t)w.b);
