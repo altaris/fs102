@@ -124,9 +124,9 @@ static void scan_large(FILE *f, uint64_t d_start, uint64_t d_end)
     uint64_t r;
     for (uint64_t base = d_start - d_start % WHEEL_SIZE; base <= d_end; base += WHEEL_SIZE)
     {
-        for (int k = 0; k < NUM_WHEEL_OFFSETS; ++k)
+        uint64_t d = base + WHEEL_FIRST;
+        for (int k = 0; k < NUM_WHEEL_OFFSETS; d += WHEEL_GAPS[k], ++k)
         {
-            uint64_t d = base + WHEEL_OFFSETS[k];
             if (d < d_start)
                 continue;
             if (d > d_end)

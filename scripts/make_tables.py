@@ -6,6 +6,7 @@ computed here. Everything else is derived from them.
 """
 
 from collections.abc import Iterable
+from itertools import pairwise
 from math import prod
 from pathlib import Path
 
@@ -131,9 +132,13 @@ def header(
     """
     max_prime = max(primes)
     wheel_size, offsets = wheel_offsets(primes[:n_wheel_primes], all_roots)
-    if wheel_size > 2**32:
+    # The gap from each offset to the next one, the last one wrapping around
+    # to the first offset of the next turn
+    gaps = [b - a for a, b in pairwise(offsets)]
+    gaps.append(offsets[0] + wheel_size - offsets[-1])
+    if max(gaps) >= 2**16:
         msg = (
-            f"Wheel size {wheel_size} does not fit in uint32_t, "
+            f"Wheel gap {max(gaps)} does not fit in uint16_t, "
             "use fewer wheel primes"
         )
         raise click.ClickException(msg)
@@ -152,7 +157,7 @@ def header(
         num_roots_rows.append("{" + c_array(len(r) for r in padded) + "}")
     roots_body = c_array(roots_rows)
     num_roots_body = c_array(num_roots_rows)
-    offsets_body = c_array(offsets)
+    gaps_body = c_array(gaps)
     filter_body = c_array(f"UINT64_C(0x{w:016x})" for w in filter_words)
 
     kept_percent = 100 * len(offsets) / wheel_size
@@ -182,16 +187,19 @@ static const {root_type} ROOTS[NUM_PRIMES][MAX_PRIME][2] = {{{roots_body}}};
 static const uint8_t NUM_ROOTS[NUM_PRIMES][MAX_PRIME] = {{{num_roots_body}}};
 
 /**
- * Wheel over 16 and the first WHEEL_PRIMES primes:
- * WHEEL_OFFSETS[0 .. NUM_WHEEL_OFFSETS - 1] are the k in [0, WHEEL_SIZE) with
- * k = 0, 3 mod 4, k not 0, 12 mod 16 (type C2), k not 7 mod 8 (type P at 2)
- * and -k a zero or non-square mod each wheel prime, in increasing order
- * ({kept_percent:.2f}% of d kept).
+ * Wheel over 16 and the first WHEEL_PRIMES primes: its NUM_WHEEL_OFFSETS
+ * offsets are the k in [0, WHEEL_SIZE) with k = 0, 3 mod 4, k not 0, 12 mod 16
+ * (type C2), k not 7 mod 8 (type P at 2) and -k a zero or non-square mod each
+ * wheel prime ({kept_percent:.2f}% of d kept). To save memory, they are stored
+ * as gaps: the first offset is WHEEL_FIRST, and WHEEL_GAPS[k] is the gap from
+ * the k-th offset to the next one, the last gap wrapping around to WHEEL_FIRST
+ * + WHEEL_SIZE.
  */
 #define WHEEL_PRIMES {n_wheel_primes}
 #define WHEEL_SIZE UINT64_C({wheel_size})
 #define NUM_WHEEL_OFFSETS {len(offsets)}
-static const uint32_t WHEEL_OFFSETS[NUM_WHEEL_OFFSETS] = {{{offsets_body}}};
+#define WHEEL_FIRST UINT64_C({offsets[0]})
+static const uint16_t WHEEL_GAPS[NUM_WHEEL_OFFSETS] = {{{gaps_body}}};
 
 /**
  * Filter over the FILTER_PRIMES primes after the wheel
