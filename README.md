@@ -71,7 +71,8 @@ Type E discriminants, along with a witness, are stored in a database that
 
 `scripts/orchestrator.py` runs the worker over chunks $[c_s, c_e]$ of
 discriminant magnitude $D$, and the worker records the $D$ that are neither type
-P nor type C2, along with the $D$ it checks when climbing a chain. So a chunk
+P nor type C2, the $D < 252005$, and the $D$ it checks when climbing a chain. So
+a chunk
 file holds the records of the $D$ whose chain starts in $[c_s, c_e]$, the start
 being the first of $D, D/4, D/16, \dots$ that is not type C2.
 
@@ -83,6 +84,9 @@ being the first of $D, D/4, D/16, \dots$ that is not type C2.
 
 A type E $D$ is recorded as $(D, a, b)$. The witness is of course
 $a x^2 + b x y + c y^2$ where $c = (b^2 + D)/4a$. A fully symmetric $D$ is
-recorded as $(D, 0, 0)$. A type P $D$ has no record, and neither has a type C2
-$D$, unless the worker checked it when climbing a chain. The fully symmetric
+recorded as $(D, 0, 0)$. A type P $D < 252005$ is recorded with its type P
+witness, since it is computed anyway. A larger type P $D$ has no record, since
+its witness is recomputed as above, and neither has a type C2 $D$, unless the
+worker checked it when climbing a chain, in which case it is recorded with its
+witness. The fully symmetric
 discriminants are also stored in `results/fsd.txt`.
