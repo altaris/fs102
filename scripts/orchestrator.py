@@ -92,7 +92,7 @@ def chunk_intervals(start: int, end: int) -> Iterator[tuple[int, int]]:
         yield (cs, next_cs - 1)
 
 
-def covered_length(
+def n_done_from_intervals(
     intervals: list[tuple[int, int]], d_min: int, d_max: int
 ) -> int:
     """Return how many d in [d_min, d_max) the disjoint intervals cover."""
@@ -104,7 +104,7 @@ def todo_chunk_intervals(
 ) -> Iterator[tuple[int, int]]:
     """Yield the chunks of [start, end) not fully covered by done_intervals."""
     for cs, ce in chunk_intervals(start, end):
-        if covered_length(done_intervals, cs, ce + 1) < ce + 1 - cs:
+        if n_done_from_intervals(done_intervals, cs, ce + 1) < ce + 1 - cs:
             yield (cs, ce)
 
 
@@ -211,8 +211,12 @@ def main(
     click.echo(f" Worker Cores : {n_workers}")
     click.echo("==================================================\n")
 
+    # The progress is over the whole range [start, end), counting the parts
+    # done by previous runs, while the speed and the ETA only count this run
+    n_total = end - start
+    n_done_before = n_done_from_intervals(done_intervals, start, end)
     n_done = 0
-    n_todo = (end - start) - covered_length(done_intervals, start, end)
+    n_todo = n_total - n_done_before
     n_fsds = 0
 
     jobs = (
@@ -228,16 +232,19 @@ def main(
         save_fsds(fsd_file, fsds)
 
         # Chunks are inclusive [cs, ce], done intervals are [d_min, d_max)
-        n_done += (ce + 1 - cs) - covered_length(done_intervals, cs, ce + 1)
+        n_done += (ce + 1 - cs) - n_done_from_intervals(
+            done_intervals, cs, ce + 1
+        )
         done_intervals = update_intervals(done_intervals, cs, ce + 1)
         save_intervals(done_file, done_intervals)
 
         elapsed = time.perf_counter() - start_time
         speed = n_done / elapsed
         eta_sec = (n_todo - n_done) / speed
+        n_done_total = n_done_before + n_done
         click.echo(
-            f"\r[{(n_done / n_todo) * 100:5.1f}%] "
-            f"{n_done / 1e9:.1f}B/{n_todo / 1e9:.1f}B | "
+            f"\r[{(n_done_total / n_total) * 100:5.1f}%] "
+            f"{n_done_total / 1e9:.1f}B/{n_total / 1e9:.1f}B | "
             f"Speed: {speed / 1e9:6.2f} Bd/s | "
             f"ETA: {eta_sec / (3600 * 24):5.2f}d | "
             f"New FSDs: {n_fsds}",
