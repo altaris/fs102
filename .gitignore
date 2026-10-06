@@ -3,6 +3,7 @@
 # =============================================================================
 
 /worker
+/worker-prof
 /worker.profdata
 /results/
 src/tables.h

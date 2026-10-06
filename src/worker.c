@@ -76,18 +76,23 @@ static bool check_constructively(FILE *f, uint64_t d)
 }
 
 /**
- * @brief Check the values 4^a 9^b d above the FS value d, up to D_MAX_LIMIT.
+ * @brief Check the values q^2 d, and so on, above the FS value d, up to
+ * D_MAX_LIMIT, for the q^2 in CLIMB_SQUARES.
  *
- * The wheel skips the type C2 and type C3 values, which are not FS as soon as
- * their quarter, resp. ninth, is not. So when d is FS, 9d and 4d have to be
- * checked directly, and so on from each of them that is FS: a value that is
- * not FS ends its branch. A value below FAST_D_MIN is not skipped, so
- * scan_small() checks it directly instead, and climbs from it.
+ * The wheels skip the type Cq values, which are not FS as soon as d / q^2 is
+ * not: type C2 (d = 0, 12 mod 16), and type Cq for each q^2 wheel factor. So
+ * when d is FS, the q^2 d have to be checked directly, and so on from each of
+ * them that is FS: a value that is not FS ends its branch. A value below
+ * FAST_D_MIN is not skipped, so scan_small() checks it directly instead, and
+ * climbs from it.
  *
- * To check each value once, a skipped value comes from its parent: its ninth
- * if 9 divides it, else its quarter. So 9d comes from d, and 4d only if 9 does
- * not divide d (otherwise it comes from 4d / 9). The recursion is at most
- * log_4(D_MAX_LIMIT) < 32 deep.
+ * To check each value once, a skipped value comes from its parent: its
+ * quotient by the largest q^2 of CLIMB_SQUARES such that it has type Cq. So
+ * q^2 d comes from d only if no larger q'^2 of CLIMB_SQUARES divides d
+ * (otherwise it comes from q^2 d / q'^2). Since 4d is always type C2, and
+ * q^2 d type Cq for odd q, this is the only condition. CLIMB_SQUARES is in
+ * decreasing order, so the larger q'^2 are the ones before q^2. The recursion
+ * is at most log_4(D_MAX_LIMIT) < 32 deep.
  *
  * The records go to f with the others, so that a dataset file holds the
  * records of the d whose root is in its range, not in increasing order (the
@@ -96,12 +101,18 @@ static bool check_constructively(FILE *f, uint64_t d)
  */
 static void climb_chains(FILE *f, uint64_t d)
 {
-    // 9d <= D_MAX_LIMIT, without overflow
-    if (d <= D_MAX_LIMIT / 9 && 9 * d >= FAST_D_MIN && check_constructively(f, 9 * d))
-        climb_chains(f, 9 * d);
-    // 4d <= D_MAX_LIMIT, without overflow
-    if (d % 9 != 0 && d <= D_MAX_LIMIT / 4 && 4 * d >= FAST_D_MIN && check_constructively(f, 4 * d))
-        climb_chains(f, 4 * d);
+    for (int i = 0; i < NUM_CLIMB_SQUARES; ++i)
+    {
+        if (i > 0 && d % CLIMB_SQUARES[i - 1] == 0)
+            return; // so are the next ones: q^2 d comes from q^2 d / q'^2
+        uint64_t u = CLIMB_SQUARES[i];
+        if (
+            d <= D_MAX_LIMIT / u  // u d <= D_MAX_LIMIT, without overflow
+            && u * d >= FAST_D_MIN
+            && check_constructively(f, u * d)
+        )
+            climb_chains(f, u * d);
+    }
 }
 
 /**
@@ -119,36 +130,62 @@ static void scan_small(FILE *f, uint64_t d_start, uint64_t d_end)
 }
 
 /**
+ * @brief Decide the d of the wheel in [d_start, d_end], and record the result.
+ *
+ * d is known to be a discriminant, not type C2 or C3, and not type P at 2 or
+ * at a wheel prime: checks it against the remaining primes, then searches for
+ * a type E witness.
+ */
+static inline void check_large(FILE *f, uint64_t d, uint64_t d_start, uint64_t d_end)
+{
+    Form w;
+    if (d < d_start || d > d_end)
+        return;
+    if (has_type_p_witness_fast(d, WHEEL_PRIMES, NUM_PRIMES))
+        return;
+    if (has_type_e_witness(d, &w))
+        dataset_write_record(f, d, (uint32_t)w.a, (uint32_t)w.b);
+    else
+    {
+        write_fs_record(f, d);
+        climb_chains(f, d);
+    }
+}
+
+#if NUM_WHEELS != 3
+#error "scan_large() expects 3 wheels"
+#endif
+
+/**
  * @brief Scan [d_start, d_end], for d >= FAST_D_MIN.
  *
- * Only visits the d that the wheel cannot rule out (any other d has a type P
+ * Only visits the d that the wheels cannot rule out (any other d has a type P
  * witness at 2 or at a wheel prime, or is type C2: d = 0, 12 mod 16, or type
  * C3: d = 0 mod 9, see make_tables.py), and checks them against the remaining
- * primes.
+ * primes. Within each period of WHEEL_SIZE, the d are visited in no
+ * particular order: each tuple of wheel terms gives one residue, see tables.h.
+ * The partial sums stay below WHEEL_SIZE, with 2 * WHEEL_SIZE < 2^64.
  */
 static void scan_large(FILE *f, uint64_t d_start, uint64_t d_end)
 {
-    Form w;
     for (uint64_t base = d_start - d_start % WHEEL_SIZE; base <= d_end; base += WHEEL_SIZE)
-    {
-        uint64_t d = base + WHEEL_FIRST;
-        for (int k = 0; k < NUM_WHEEL_OFFSETS; d += WHEEL_GAPS[k], ++k)
+        for (int i0 = 0; i0 < NUM_WHEEL_TERMS_0; ++i0)
         {
-            if (d < d_start)
-                continue;
-            if (d > d_end)
-                return;
-            if (has_type_p_witness_fast(d, WHEEL_PRIMES, NUM_PRIMES))
-                continue;
-            if (has_type_e_witness(d, &w))
-                dataset_write_record(f, d, (uint32_t)w.a, (uint32_t)w.b);
-            else
+            uint64_t s0 = WHEEL_TERMS_0[i0];
+            for (int i1 = 0; i1 < NUM_WHEEL_TERMS_1; ++i1)
             {
-                write_fs_record(f, d);
-                climb_chains(f, d);
+                uint64_t s1 = s0 + WHEEL_TERMS_1[i1];
+                if (s1 >= WHEEL_SIZE)
+                    s1 -= WHEEL_SIZE;
+                for (int i2 = 0; i2 < NUM_WHEEL_TERMS_2; ++i2)
+                {
+                    uint64_t r = s1 + WHEEL_TERMS_2[i2];
+                    if (r >= WHEEL_SIZE)
+                        r -= WHEEL_SIZE;
+                    check_large(f, base + r, d_start, d_end);
+                }
             }
         }
-    }
 }
 
 int main(int argc, char *argv[])
@@ -164,6 +201,12 @@ int main(int argc, char *argv[])
     if (d_max > D_MAX_LIMIT)
     {
         fprintf(stderr, "d_end must be at most %" PRIu64 "\n", D_MAX_LIMIT);
+        return 1;
+    }
+    // scan_large() can have numbers up to d_max + WHEEL_SIZE
+    if (d_max > UINT64_MAX - WHEEL_SIZE)
+    {
+        fprintf(stderr, "d_end must be at most %" PRIu64 " with these wheels\n", UINT64_MAX - WHEEL_SIZE);
         return 1;
     }
 
