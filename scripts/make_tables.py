@@ -1,9 +1,4 @@
-"""Generate tables.h, the precomputed constant tables used by the C worker.
-
-The primes are those with a file P.txt in the roots directory, written by
-compute_roots.py, and their square roots are read from these files rather than
-computed here. Everything else is derived from them.
-"""
+"""Generate tables.h, the precomputed constant tables used by the C worker."""
 
 from collections.abc import Iterable
 from math import prod
@@ -11,87 +6,69 @@ from pathlib import Path
 
 import click
 
+# The type P checks use the odd primes up to MAX_PRIME
+MAX_PRIME = 251
 
-def find_primes(roots_dir: Path) -> list[int]:
-    """Return the primes P with a file roots_dir/P.txt, in increasing order."""
-    primes = []
-    for path in roots_dir.glob("*.txt"):
-        if not path.stem.isdigit():
-            msg = f"{path} is not named after a prime"
-            raise click.ClickException(msg)
-        primes.append(int(path.stem))
-    return sorted(primes)
+# The wheels, from outermost to innermost, as lists of factors p^e given as
+# (p, e): 2^4 for the prime 2, and p or p^2 for an odd prime p. A square p^2
+# also rules out the type Cp values, d = 0 mod p^2, which the worker recovers
+# by climbing. Their moduli multiply to the size of the combined wheel, and the
+# innermost list (here 13 * 31 * 37 * 41, 44688 residues, about 350 kB) is
+# meant to stay in L2 cache.
+WHEELS = [
+    [(2, 4), (3, 2), (7, 1), (11, 1), (19, 1)],
+    [(5, 1), (17, 1), (23, 1), (29, 1)],
+    [(13, 1), (31, 1), (37, 1), (41, 1)],
+]
 
 
-def read_roots(roots_dir: Path, p: int) -> list[list[int]]:
-    """Read the square roots of -r modulo p, for each r in [0, p).
+def odd_primes(bound: int) -> list[int]:
+    """Return the odd primes up to bound, in increasing order."""
+    return [
+        n
+        for n in range(3, bound + 1, 2)
+        if all(n % k for k in range(3, int(n**0.5) + 1, 2))
+    ]
 
-    Reads roots_dir/p.txt, as written by compute_roots.py: the r-th list
-    holds the b in [0, p) with b^2 + r = 0 mod p, in increasing order.
+
+def nonzero_squares(modulus: int) -> set[int]:
+    """Return the nonzero squares mod modulus."""
+    return {x * x % modulus for x in range(1, modulus)} - {0}
+
+
+def square_roots(p: int) -> list[list[int]]:
+    """Return the square roots of -r mod p, for each r in [0, p).
+
+    The r-th list holds the b in [0, p) with b^2 + r = 0 mod p, in increasing
+    order: [0] for r = 0, two roots if -r is a nonzero square, none otherwise.
     """
-    path = roots_dir / f"{p}.txt"
-    if not path.is_file():
-        msg = f"{path} is missing, run compute_roots.sh"
-        raise click.ClickException(msg)
-    roots = []
-    for r, line in enumerate(path.read_text().splitlines()):
-        first, *rest = line.split()
-        if int(first) != r:
-            msg = f"{path}: line {r + 1} is for r = {first}, not {r}"
-            raise click.ClickException(msg)
-        roots.append([] if rest == ["-"] else [int(b) for b in rest])
-    if len(roots) != p:
-        msg = f"{path} has {len(roots)} lines, not {p}"
-        raise click.ClickException(msg)
+    roots: list[list[int]] = [[] for _ in range(p)]
+    for b in range(p):
+        roots[-b * b % p].append(b)
     return roots
 
 
-# The wheels, from outermost to innermost, as lists of factors: 16 for the
-# prime 2, and p or p^2 for an odd prime p. A square p^2 also rules out the
-# type Cp values, d = 0 mod p^2, which the worker recovers by climbing. Their
-# moduli multiply to the size of the combined wheel, and the innermost list
-# (here 13 * 31 * 37 * 41, 44688 residues, about 350 kB) is meant to stay in
-# L2 cache.
-WHEELS = [[16, 9, 7, 11, 19], [5, 17, 23, 29], [13, 31, 37, 41]]
-
-
-def factor_prime(factor: int, primes: list[int]) -> tuple[int, bool]:
-    """Return the prime p of a wheel factor, and whether the factor is p^2."""
-    if factor == 16:
-        return 2, False
-    for p in primes:
-        if factor in (p, p * p):
-            return p, factor == p * p
-    msg = f"Wheel factor {factor} is not 16, nor an odd prime or its square"
-    raise click.ClickException(msg)
-
-
-def factor_residues(
-    factor: int, primes: list[int], all_roots: dict[int, list[list[int]]]
-) -> list[int]:
-    """Return the residues mod a wheel factor that it keeps.
+def factor_residues(p: int, e: int) -> list[int]:
+    """Return the residues mod the wheel factor p^e that it keeps.
 
     These are the residues r such that the factor does not rule out the
-    d = r mod the factor, i.e.:
-    - for 16, r = 0, 3 mod 4 (valid discriminant), but r not 0, 12 mod 16
+    d = r mod p^e, i.e.:
+    - for 2^4, r = 0, 3 mod 4 (valid discriminant), but r not 0, 12 mod 16
       (type C2: r / 4 is a discriminant) nor 7 mod 8 (type P at 2, see
       has_type_p_witness() in forms.c), i.e. r in {3, 4, 8, 11};
     - for p or p^2, -r a zero or non-square mod p, and for p^2, r not 0 mod
       p^2 (type Cp: r / p^2 is a discriminant).
     """
-    p, squared = factor_prime(factor, primes)
     if p == 2:
         return [3, 4, 8, 11]
-    roots = all_roots[p]
-    kept = [r for r in range(factor) if r % p == 0 or not roots[r % p]]
-    if squared:
+    squares = nonzero_squares(p)
+    kept = [r for r in range(p**e) if -r % p not in squares]
+    if e == 2:
         kept.remove(0)
     return kept
 
 
-def wheel_residues(
-    wheel: list[int], primes: list[int], all_roots: dict[int, list[list[int]]]
-) -> tuple[int, list[int]]:
+def wheel_residues(wheel: list[tuple[int, int]]) -> tuple[int, list[int]]:
     """Return the modulus of a wheel and its sorted kept residues.
 
     The modulus is the product of the factors of the wheel, and the kept
@@ -99,8 +76,8 @@ def wheel_residues(
     Chinese remainder theorem one factor at a time.
     """
     modulus, residues = 1, [0]
-    for m in wheel:
-        kept = factor_residues(m, primes, all_roots)
+    for p, e in wheel:
+        m, kept = p**e, factor_residues(p, e)
         # The x mod modulus * m with x = r mod modulus and x = s mod m
         inverse = pow(modulus, -1, m)
         residues = [
@@ -113,9 +90,7 @@ def wheel_residues(
 
 
 def wheel_terms(
-    wheels: list[list[int]],
-    primes: list[int],
-    all_roots: dict[int, list[list[int]]],
+    wheels: list[list[tuple[int, int]]],
 ) -> tuple[int, list[list[int]]]:
     """Return the size of the combined wheel, and the terms of each wheel.
 
@@ -125,7 +100,7 @@ def wheel_terms(
     residues r_i mod M_i, where e_i = 1 mod M_i and e_i = 0 mod W / M_i. The
     terms of wheel i are the r_i e_i mod W.
     """
-    moduli_residues = [wheel_residues(w, primes, all_roots) for w in wheels]
+    moduli_residues = [wheel_residues(w) for w in wheels]
     size = prod(m for m, _ in moduli_residues)
     terms = []
     for m, residues in moduli_residues:
@@ -149,31 +124,32 @@ def c_array(values: Iterable[object]) -> str:
     return ", ".join(map(str, values))
 
 
-def header(
-    primes: list[int],
-    all_roots: dict[int, list[list[int]]],
-    wheels: list[list[int]],
-) -> str:
+def header(primes: list[int], wheels: list[list[tuple[int, int]]]) -> str:
     """Return the contents of tables.h, for wheels from outermost to innermost.
 
     The odd primes of the wheels must be the smallest ones of primes, since
     the worker checks the others, PRIMES[WHEEL_PRIMES ..], one d at a time.
     """
     max_prime = max(primes)
-    factor_primes = [factor_prime(m, primes) for w in wheels for m in w]
-    wheel_primes = sorted(p for p, _ in factor_primes)
+    factors = [f for w in wheels for f in w]
+    for p, e in factors:
+        if (p, e) != (2, 4) and (p == 2 or e not in (1, 2)):
+            msg = f"Wheel factor {p}^{e} is not 2^4, nor p or p^2 for odd p"
+            raise click.ClickException(msg)
+    wheel_primes = sorted(p for p, _ in factors)
     n_wheel_primes = len(wheel_primes) - 1  # the odd ones
     if wheel_primes != [2, *primes[:n_wheel_primes]]:
         msg = (
-            "The wheels must hold 16 and the smallest odd primes (or their "
-            f"squares), each once, not the primes {wheel_primes}"
+            "The wheels must hold 2 and the smallest odd primes, each once, "
+            f"not the primes {wheel_primes}"
         )
         raise click.ClickException(msg)
     # The squares the worker climbs by: 4 (type C2), and the p^2 of the wheels
     climb_squares = sorted(
-        [4] + [p * p for p, squared in factor_primes if squared], reverse=True
+        [4] + [p * p for p, e in factors if p != 2 and e == 2],
+        reverse=True,
     )
-    wheel_size, terms = wheel_terms(wheels, primes, all_roots)
+    wheel_size, terms = wheel_terms(wheels)
     # The worker adds a term to a partial sum < WHEEL_SIZE before reducing it
     if 2 * wheel_size >= 2**64:
         msg = f"Wheel size {wheel_size} is too large for 64 bits"
@@ -184,7 +160,7 @@ def header(
     roots_rows = []
     num_roots_rows = []
     for p in primes:
-        roots = all_roots[p]
+        roots = square_roots(p)
         padded = roots + [[]] * (max_prime - len(roots))
         pairs = ("{" + c_array([*r, 0, 0][:2]) + "}" for r in padded)
         roots_rows.append("{" + c_array(pairs) + "}")
@@ -197,9 +173,9 @@ def header(
     kept_percent = 100 * num_tuples / wheel_size
     wheel_defs = []
     for i, (w, ts) in enumerate(zip(wheels, terms, strict=True)):
-        factors = " * ".join(map(str, w))
+        moduli = " * ".join(str(p**e) for p, e in w)
         wheel_defs.append(
-            f"/* Wheel {i}: {factors} */\n"
+            f"/* Wheel {i}: {moduli} */\n"
             f"#define NUM_WHEEL_TERMS_{i} {len(ts)}\n"
             f"static const uint64_t WHEEL_TERMS_{i}[NUM_WHEEL_TERMS_{i}] = "
             f"{{{c_array(ts)}}};"
@@ -270,22 +246,14 @@ static const uint64_t CLIMB_SQUARES[NUM_CLIMB_SQUARES] = {{{climb_body}}};
 
 @click.command()
 @click.option(
-    "--roots-dir",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default="roots",
-    help="Directory of the P.txt files of compute_roots.py (default: roots)",
-)
-@click.option(
     "--output",
     type=click.Path(dir_okay=False, path_type=Path),
     default="tables.h",
     help="Generated header (default: tables.h)",
 )
-def main(roots_dir: Path, output: Path) -> None:
-    """Generate the tables for the primes of the roots directory."""
-    primes = find_primes(roots_dir)
-    all_roots = {p: read_roots(roots_dir, p) for p in primes}
-    output.write_text(header(primes, all_roots, WHEELS))
+def main(output: Path) -> None:
+    """Generate the tables for the odd primes up to MAX_PRIME."""
+    output.write_text(header(odd_primes(MAX_PRIME), WHEELS))
 
 
 if __name__ == "__main__":

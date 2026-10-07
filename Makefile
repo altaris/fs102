@@ -26,12 +26,9 @@ worker.profdata: src/worker.c $(COMMON_SRC) $(COMMON_HDR)
 	$(PROFDATA) merge -o $@ worker.profraw
 	rm -f worker-instr worker.profraw
 
-src/tables.h: scripts/make_tables.py $(wildcard roots/*.txt)
+src/tables.h: scripts/make_tables.py
 	@-rm src/tables.h
-	uv run scripts/make_tables.py --roots-dir roots --output $@
-
-roots: scripts/compute_roots.sh scripts/compute_roots.py
-	sh scripts/compute_roots.sh
+	uv run scripts/make_tables.py --output $@
 
 lint:
 	clang-format --style=Microsoft -i src/*.c src/forms.h src/dataset.h
@@ -40,4 +37,4 @@ lint:
 clean:
 	-rm -f worker worker-prof worker.profdata src/tables.h
 
-.PHONY: all lint clean roots
+.PHONY: all lint clean

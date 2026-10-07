@@ -29,10 +29,6 @@ We sort discriminants into 5 types, each excluding the previous ones:
 
 ### Checking a type P witness
 
-The file `roots/p.txt` lists the square roots $x$ of $-r \bmod p$ for all class
-$r \in \mathbb{Z}/p\mathbb{Z}$ if some exist. They are written by
-`scripts/compute_roots.py`.
-
 If $\Delta = -D$ is such that $-D$ has a nonzero square root mod $p$ for some
 prime $p \in \{ 3, 5, \dots, 251 \}$ with $D > 4p^2$, then $\Delta$ is type P.
 Specifically, the witness in question is
