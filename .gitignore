@@ -9,6 +9,9 @@
 src/tables.h
 *.pdf
 
+
+.DS_Store
+
 # =============================================================================
 # C
 # https://raw.githubusercontent.com/github/gitignore/refs/heads/main/C.gitignore
