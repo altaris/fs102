@@ -1,10 +1,14 @@
 """Run the C worker in parallel over chunks of discriminants.
 
-Each chunk [cs, ce] gets its own dataset file, chunks/XX/YY/cs-ce.bin, see
-chunk_path(): together, these files form the dataset.
+The chunks are the periods of the wheels of the worker, [k W, (k + 1) W - 1]
+with W = WHEEL_SIZE, read from the tables.h the worker is compiled with: the
+worker goes through a whole period for any chunk it overlaps, so a smaller
+chunk would cost as much. Each chunk [cs, ce] gets its own dataset file,
+chunks/cs-ce.bin: together, these files form the dataset.
 """
 
 import os
+import re
 import subprocess
 import time
 from collections.abc import Iterator
@@ -14,8 +18,6 @@ from pathlib import Path
 
 import click
 from joblib import Parallel, delayed
-
-CHUNK_SIZE = 10**13
 
 
 def parse_d(_ctx: click.Context, _param: click.Parameter, value: str) -> int:
@@ -35,17 +37,20 @@ def parse_d(_ctx: click.Context, _param: click.Parameter, value: str) -> int:
     return int(d)
 
 
-def chunk_path(chunks_dir: Path, d_start: int, d_end: int) -> Path:
-    """Return the dataset file of the chunk [d_start, d_end].
+def read_wheel_size(tables_path: Path) -> int:
+    """Read WHEEL_SIZE from the tables.h written by make_tables.py."""
+    match = re.search(
+        r"#define WHEEL_SIZE UINT64_C\((\d+)\)", tables_path.read_text()
+    )
+    if match is None:
+        msg = f"{tables_path} does not define WHEEL_SIZE"
+        raise click.ClickException(msg)
+    return int(match.group(1))
 
-    With k = d_start // CHUNK_SIZE, the file goes to chunks_dir/XX/YY, where
-    XX and YY are the two-digit groups of k above its last two digits: for
-    CHUNK_SIZE = 10^13, the digits of 10^17 .. 10^18 and 10^15 .. 10^16 of
-    d_start. Up to 10^19, this makes at most 100 entries per directory.
-    """
-    k = d_start // CHUNK_SIZE
-    subdir = Path(f"{k // 10**4 % 100:02d}", f"{k // 100 % 100:02d}")
-    return chunks_dir / subdir / f"{d_start}-{d_end}.bin"
+
+def chunk_path(chunks_dir: Path, d_start: int, d_end: int) -> Path:
+    """Return the dataset file of the chunk [d_start, d_end]."""
+    return chunks_dir / f"{d_start}-{d_end}.bin"
 
 
 def job(
@@ -60,7 +65,6 @@ def job(
 
     Returns (d_start, d_end, fs_discriminants).
     """
-    output.parent.mkdir(parents=True, exist_ok=True)
     tmp_output = output.with_name(output.name + ".tmp")
     cmd = [binary_path, str(d_start), str(d_end), str(tmp_output)]
     fs_discriminants = []
@@ -82,12 +86,16 @@ def job(
     return (d_start, d_end, fs_discriminants)
 
 
-def chunk_intervals(start: int, end: int) -> Iterator[tuple[int, int]]:
-    """Yield the inclusive chunks [cs, ce] of CHUNK_SIZE covering [start, end).
+def chunk_intervals(
+    start: int, end: int, chunk_size: int
+) -> Iterator[tuple[int, int]]:
+    """Yield the inclusive chunks [cs, ce] covering [start, end).
 
-    The last chunk is shorter if end - start is not a multiple of CHUNK_SIZE.
+    The chunk boundaries are the multiples of chunk_size, so only the first
+    and the last chunks can be shorter than chunk_size.
     """
-    boundaries = chain(range(start, end, CHUNK_SIZE), [end])
+    first = start - start % chunk_size + chunk_size
+    boundaries = chain([start], range(first, end, chunk_size), [end])
     for cs, next_cs in pairwise(boundaries):
         yield (cs, next_cs - 1)
 
@@ -100,10 +108,13 @@ def n_done_from_intervals(
 
 
 def todo_chunk_intervals(
-    start: int, end: int, done_intervals: list[tuple[int, int]]
+    start: int,
+    end: int,
+    chunk_size: int,
+    done_intervals: list[tuple[int, int]],
 ) -> Iterator[tuple[int, int]]:
     """Yield the chunks of [start, end) not fully covered by done_intervals."""
-    for cs, ce in chunk_intervals(start, end):
+    for cs, ce in chunk_intervals(start, end, chunk_size):
         if n_done_from_intervals(done_intervals, cs, ce + 1) < ce + 1 - cs:
             yield (cs, ce)
 
@@ -182,6 +193,12 @@ def save_fsds(path: Path, fsds: list[int]) -> None:
     help="Path to compiled C worker binary",
 )
 @click.option(
+    "--tables",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default="./src/tables.h",
+    help="The tables.h the worker is compiled with, for its wheel size",
+)
+@click.option(
     "--output-dir",
     type=click.Path(path_type=Path),
     default="./results",
@@ -192,9 +209,11 @@ def main(
     end: int,
     n_workers: int,
     binary: str,
+    tables: Path,
     output_dir: Path,
 ) -> None:
     """Build the witness dataset of the discriminants in [start, end)."""
+    chunk_size = read_wheel_size(tables)
     chunks_dir = output_dir / "chunks"
     chunks_dir.mkdir(parents=True, exist_ok=True)
 
@@ -207,7 +226,7 @@ def main(
 
     click.echo("==================================================")
     click.echo(f" Search Range : [{start:,}, {end:,}]")
-    click.echo(f" Chunk Size   : {CHUNK_SIZE:,}")
+    click.echo(f" Chunk Size   : {chunk_size:,}")
     click.echo(f" Worker Cores : {n_workers}")
     click.echo("==================================================\n")
 
@@ -221,7 +240,9 @@ def main(
 
     jobs = (
         delayed(job)(binary, cs, ce, chunk_path(chunks_dir, cs, ce))
-        for cs, ce in todo_chunk_intervals(start, end, done_intervals)
+        for cs, ce in todo_chunk_intervals(
+            start, end, chunk_size, done_intervals
+        )
     )
     executor = Parallel(n_jobs=n_workers, return_as="generator")
     start_time = time.perf_counter()
