@@ -373,6 +373,10 @@ def header(primes: list[int], wheels: list[list[tuple[int, int]]]) -> str:
     if 2 * wheel_size >= 2**64 or BLOCK * wheel_size >= 2**63:
         msg = f"Wheel size {wheel_size} is too large for 64 bits"
         raise click.ClickException(msg)
+    # In block 0, only the k = 0 candidates can be below FAST_D_MIN
+    if wheel_size <= 4 * max_prime**2 + 1:
+        msg = f"Wheel size {wheel_size} must be above FAST_D_MIN"
+        raise click.ClickException(msg)
     root_type = c_uint_type(max_prime - 1)
 
     # One row per prime, padded up to MAX_PRIME with empty root lists
@@ -455,7 +459,8 @@ static const uint8_t NUM_ROOTS[NUM_PRIMES][MAX_PRIME] = {{{num_roots_body}}};
 {wheels_body}
 
 /**
- * The worker goes through the d by blocks of BLOCK_SIZE = 64 WHEEL_SIZE: for
+ * The worker goes through the d by blocks of BLOCK_SIZE = BLOCK_PERIODS
+ * WHEEL_SIZE, with BLOCK_PERIODS = 64: for
  * each residue d of the combined wheel, it sieves the 64 candidates
  * d + k WHEEL_SIZE of a block at once, with bit k of a 64-bit word for the
  * k-th one. For the sieve primes, PRIMES[WHEEL_PRIMES ..], bit k of
@@ -464,6 +469,7 @@ static const uint8_t NUM_ROOTS[NUM_PRIMES][MAX_PRIME] = {{{num_roots_body}}};
  * SIEVE_MASKS[j][d % p] clears the bits of the candidates p rules out (type P
  * at p, for d >= FAST_D_MIN).
  */
+#define BLOCK_PERIODS {BLOCK}
 #define BLOCK_SIZE UINT64_C({BLOCK * wheel_size})
 #define NUM_SIEVE_PRIMES (NUM_PRIMES - WHEEL_PRIMES)
 static const uint64_t SIEVE_MASKS[NUM_SIEVE_PRIMES][MAX_PRIME] =

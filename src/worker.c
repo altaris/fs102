@@ -155,68 +155,52 @@ static void check_large(FILE *f, uint64_t d)
 #error "scan_large() expects 3 wheels"
 #endif
 
-/**
- * @brief Return the bits k in [0, 64) with d_start <= d + k WHEEL_SIZE <= d_end.
- *
- * These k form an interval, so the result is a run of consecutive bits.
- */
-static uint64_t range_bits(uint64_t d, uint64_t d_start, uint64_t d_end)
-{
-    if (d > d_end)
-        return 0;
-    uint64_t k_lo = (d >= d_start) ? 0 : (d_start - d + WHEEL_SIZE - 1) / WHEEL_SIZE;
-    uint64_t k_hi = (d_end - d) / WHEEL_SIZE;
-    if (k_hi > 63)
-        k_hi = 63;
-    if (k_lo > k_hi)
-        return 0;
-    return (~UINT64_C(0) >> (63 - k_hi)) & (~UINT64_C(0) << k_lo);
-}
+#if BLOCK_PERIODS != 64
+#error "scan_large() sieves the periods of a block in a 64-bit word"
+#endif
 
 /**
- * @brief Scan [d_start, d_end], for d >= FAST_D_MIN.
+ * @brief Scan the large d of the block [base, base + BLOCK_SIZE - 1].
  *
  * Only visits the d that the wheels cannot rule out (any other d has a type P
- * witness at 2 or at a wheel prime, or is type Cq, see make_tables.py). Goes
- * through blocks of BLOCK_SIZE = 64 WHEEL_SIZE: for each residue r of the
- * combined wheel, it sieves the 64 candidates base + r + k WHEEL_SIZE of the
- * block at once, see sieve(), and decides the survivors with check_large().
- * Within each block, the residues are visited in no particular order: each
- * tuple of wheel terms gives one, see tables.h. The partial sums stay below
- * WHEEL_SIZE, with 2 * WHEEL_SIZE < 2^64.
+ * witness at 2 or at a wheel prime, or is type Cq, see make_tables.py). For
+ * each residue r of the combined wheel, it sieves the 64 candidates
+ * base + r + k WHEEL_SIZE of the block at once, see sieve(), and decides the
+ * survivors with check_large(). The residues are visited in no particular
+ * order: each tuple of wheel terms gives one, see tables.h. The partial sums
+ * stay below WHEEL_SIZE, with 2 * WHEEL_SIZE < 2^64.
  *
- * Only the first and the last blocks can stick out of [d_start, d_end], and
- * their candidates out of it are masked out.
+ * In block 0, the d < FAST_D_MIN are left to scan_small(): since WHEEL_SIZE >
+ * FAST_D_MIN, they are among the k = 0 candidates base + r = r.
+ *
+ * @param base A multiple of BLOCK_SIZE.
  */
-static void scan_large(FILE *f, uint64_t d_start, uint64_t d_end)
+static void scan_large(FILE *f, uint64_t base)
 {
-    for (uint64_t base = d_start - d_start % BLOCK_SIZE; base <= d_end; base += BLOCK_SIZE)
+    // Candidates of bit 0 below this are not large
+    uint64_t d_low = (base == 0) ? FAST_D_MIN : 0;
+    for (int i0 = 0; i0 < NUM_WHEEL_TERMS_0; ++i0)
     {
-        bool partial = base < d_start || d_end - base < BLOCK_SIZE - 1;
-        for (int i0 = 0; i0 < NUM_WHEEL_TERMS_0; ++i0)
+        uint64_t s0 = WHEEL_TERMS_0[i0];
+        for (int i1 = 0; i1 < NUM_WHEEL_TERMS_1; ++i1)
         {
-            uint64_t s0 = WHEEL_TERMS_0[i0];
-            for (int i1 = 0; i1 < NUM_WHEEL_TERMS_1; ++i1)
+            uint64_t s1 = s0 + WHEEL_TERMS_1[i1];
+            if (s1 >= WHEEL_SIZE)
+                s1 -= WHEEL_SIZE;
+            for (int i2 = 0; i2 < NUM_WHEEL_TERMS_2; ++i2)
             {
-                uint64_t s1 = s0 + WHEEL_TERMS_1[i1];
-                if (s1 >= WHEEL_SIZE)
-                    s1 -= WHEEL_SIZE;
-                for (int i2 = 0; i2 < NUM_WHEEL_TERMS_2; ++i2)
+                uint64_t r = s1 + WHEEL_TERMS_2[i2];
+                if (r >= WHEEL_SIZE)
+                    r -= WHEEL_SIZE;
+                uint64_t d = base + r;
+                uint64_t bits = sieve(d, (d < d_low) ? ~UINT64_C(1) : ~UINT64_C(0));
+                while (bits)
                 {
-                    uint64_t r = s1 + WHEEL_TERMS_2[i2];
-                    if (r >= WHEEL_SIZE)
-                        r -= WHEEL_SIZE;
-                    uint64_t d = base + r;
-                    uint64_t bits = partial ? range_bits(d, d_start, d_end) : ~UINT64_C(0);
-                    bits = sieve(d, bits);
-                    while (bits)
-                    {
-                        // if bits = 0b101000 then __builtin_ctzll(bits) is 3,
-                        // and we'll check d + 3 * WHEEL_SIZE
-                        check_large(f, d + (uint64_t)__builtin_ctzll(bits) * WHEEL_SIZE);
-                        bits &= bits - 1;
-                        // clear the lowest set bit, so bits = 0b100000 now
-                    }
+                    // if bits = 0b101000 then __builtin_ctzll(bits) is 3,
+                    // and we'll check d + 3 * WHEEL_SIZE
+                    check_large(f, d + (uint64_t)__builtin_ctzll(bits) * WHEEL_SIZE);
+                    bits &= bits - 1;
+                    // clear the lowest set bit, so bits = 0b100000 now
                 }
             }
         }
@@ -225,27 +209,25 @@ static void scan_large(FILE *f, uint64_t d_start, uint64_t d_end)
 
 int main(int argc, char *argv[])
 {
-    if (argc < 4)
+    // The last block that ends at or below D_MAX_LIMIT
+    const uint64_t max_block = (D_MAX_LIMIT + 1) / BLOCK_SIZE - 1;
+    if (argc != 3)
     {
-        fprintf(stderr, "Usage: %s <d_start> <d_end> <output>\n", argv[0]);
+        fprintf(stderr, "Usage: %s <block> <output>\n", argv[0]);
+        fprintf(stderr, "  Scans block N, i.e. [N B, (N + 1) B - 1] with B = %" PRIu64 ", for N <= %" PRIu64 "\n",
+                BLOCK_SIZE, max_block);
         return 1;
     }
 
-    uint64_t d_min = strtoull(argv[1], NULL, 10);
-    uint64_t d_max = strtoull(argv[2], NULL, 10);
-    if (d_max > D_MAX_LIMIT)
+    char *end;
+    uint64_t block = strtoull(argv[1], &end, 10);
+    if (*argv[1] == '\0' || *end != '\0' || block > max_block)
     {
-        fprintf(stderr, "d_end must be at most %" PRIu64 "\n", D_MAX_LIMIT);
-        return 1;
-    }
-    // scan_large() can have numbers up to d_max + BLOCK_SIZE
-    if (d_max > UINT64_MAX - BLOCK_SIZE)
-    {
-        fprintf(stderr, "d_end must be at most %" PRIu64 " with these wheels\n", UINT64_MAX - BLOCK_SIZE);
+        fprintf(stderr, "The block must be an integer in [0, %" PRIu64 "]\n", max_block);
         return 1;
     }
 
-    const char *output = argv[3];
+    const char *output = argv[2];
     FILE *f = fopen(output, "wb");
     if (f == NULL)
     {
@@ -253,23 +235,10 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    // The records are written as they are found, see dataset.h for the file
-    // layout
-    dataset_write_header(f, d_min, d_max, NUM_PRIMES);
-
-    // "round up" d_min to next valid discriminant magnitude > 0
-    if (d_min == 0)
-        d_min = 3;
-    if (d_min % 4 == 1)
-        d_min += 2;
-    else if (d_min % 4 == 2)
-        d_min += 1;
-
-    if (d_min < FAST_D_MIN)
-        scan_small(f, d_min, (d_max < FAST_D_MIN) ? d_max : FAST_D_MIN - 1);
-    if (d_max >= FAST_D_MIN)
-        scan_large(f, (d_min > FAST_D_MIN) ? d_min : FAST_D_MIN, d_max);
-
+    dataset_write_header(f, WHEEL_SIZE, block, NUM_PRIMES);
+    if (block == 0)
+        scan_small(f, 3, FAST_D_MIN - 1);
+    scan_large(f, block * BLOCK_SIZE);
     dataset_write_trailer(f);
 
     if (ferror(f) || fclose(f) != 0)

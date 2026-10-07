@@ -71,17 +71,18 @@ $252005 / 9 > 7392$, this search never happens with the known 101 FSDs.
 Type E discriminants, along with a witness, are stored in a database that
 `scripts/orchestrator.py` and `src/worker.c` generate.
 
-`scripts/orchestrator.py` runs the worker over chunks $[c_s, c_e]$ of
-discriminant magnitude $D$, and the worker records the $D$ that are neither type
+`scripts/orchestrator.py` runs the worker over blocks of discriminant
+magnitude $D$: with $W$ the size of the wheel of the worker, block $N$ is
+$[64 N W, 64 (N + 1) W - 1]$. The worker records the $D$ that are neither type
 P nor type C2 nor type C3, the $D < 252005$, and the $D$ it checks when
-climbing a chain. So a chunk file holds the records of the $D$ whose root is in
-$[c_s, c_e]$.
+climbing a chain. So a block file holds the records of the $D$ whose root is in
+the block.
 
-| Part    | Size          | Content                                                                                                 |
-| ------- | ------------- | ------------------------------------------------------------------------------------------------------- |
-| header  | 17 bytes      | $c_s$ and $c_e$ (64 bits each), number of odd primes (8 bits) used to define type P; $2$ is always used |
-| records | 16 bytes each | $D$ (64 bits), $a$ and $b$ (32 bits each), in no particular order                                       |
-| trailer | 16 bytes      | 128 bits of just `1`'s                                                                                  |
+| Part    | Size          | Content                                                                                             |
+| ------- | ------------- | --------------------------------------------------------------------------------------------------- |
+| header  | 17 bytes      | $W$ and $N$ (64 bits each), number of odd primes (8 bits) used to define type P; $2$ is always used |
+| records | 16 bytes each | $D$ (64 bits), $a$ and $b$ (32 bits each), in no particular order                                   |
+| trailer | 16 bytes      | 128 bits of just `1`'s                                                                              |
 
 A type E $D$ is recorded as $(D, a, b)$. The witness is of course
 $a x^2 + b x y + c y^2$ where $c = (b^2 + D)/4a$. A fully symmetric $D$ is
