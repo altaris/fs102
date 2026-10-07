@@ -13,32 +13,35 @@
 #endif
 
 /**
- * @brief Check whether d has a type P witness at one of PRIMES[i_from .. i_to - 1].
+ * @brief Sieve the candidates d + k WHEEL_SIZE of bits with the sieve primes.
  *
- * Only valid for d >= FAST_D_MIN, where it reduces to whether -d is a nonzero
- * square mod one of these primes; has_type_p_witness() works for every d. Kept
- * here rather than in forms.c so that it is inlined in the hot loop of
- * scan_large(), with each PRIMES[i] a compile-time constant.
+ * Bit k of bits stands for the candidate d + k WHEEL_SIZE, for k in [0, 64).
+ * Clears the bits of the candidates that have a type P witness at one of the
+ * sieve primes, PRIMES[WHEEL_PRIMES ..], see SIEVE_MASKS in tables.h. Only
+ * valid for candidates >= FAST_D_MIN. Kept here rather than in forms.c so
+ * that it is inlined in the hot loop of scan_large(), with each PRIMES[i] a
+ * compile-time constant.
  *
- * Each prime rules d out with probability about 1/2, so branching on every
- * prime is mispredicted half the time: the primes are checked branch-free in
- * groups of SQUARE_GROUP instead, with one branch per group. -r is a nonzero
- * square mod p iff NUM_ROOTS[i][r] = 2, since r = 0 has the single root 0.
+ * Each prime clears about half of the bits, so the word is usually 0 after a
+ * few primes, but branching on it after every prime would be mispredicted
+ * often: the primes are applied branch-free in groups of SIEVE_GROUP
+ * instead, with one branch per group.
+ *
+ * @return The remaining bits.
  */
-#define SQUARE_GROUP 4
-static inline bool has_type_p_witness_fast(uint64_t d, int i_from, int i_to)
+#define SIEVE_GROUP 4
+static inline uint64_t sieve(uint64_t d, uint64_t bits)
 {
 #pragma GCC unroll 64
-    for (int i = i_from; i < i_to; i += SQUARE_GROUP)
+    for (int j = 0; j < NUM_SIEVE_PRIMES; j += SIEVE_GROUP)
     {
-        int hit = 0;
 #pragma GCC unroll 64
-        for (int j = i; j < i + SQUARE_GROUP && j < i_to; ++j)
-            hit |= NUM_ROOTS[j][d % PRIMES[j]] & 2;
-        if (hit)
-            return true;
+        for (int i = j; i < j + SIEVE_GROUP && i < NUM_SIEVE_PRIMES; ++i)
+            bits &= SIEVE_MASKS[i][d % PRIMES[WHEEL_PRIMES + i]];
+        if (!bits)
+            return 0;
     }
-    return false;
+    return bits;
 }
 
 /**
@@ -130,19 +133,15 @@ static void scan_small(FILE *f, uint64_t d_start, uint64_t d_end)
 }
 
 /**
- * @brief Decide the d of the wheel in [d_start, d_end], and record the result.
+ * @brief Decide a d that survived the wheels and the sieve, and record it.
  *
- * d is known to be a discriminant, not type C2 or C3, and not type P at 2 or
- * at a wheel prime: checks it against the remaining primes, then searches for
- * a type E witness.
+ * d is known to be a discriminant, not type Cq, and not type P at 2 or at any
+ * of PRIMES: searches for a type E witness, and records it, or the FS record
+ * if there is none.
  */
-static inline void check_large(FILE *f, uint64_t d, uint64_t d_start, uint64_t d_end)
+static void check_large(FILE *f, uint64_t d)
 {
     Form w;
-    if (d < d_start || d > d_end)
-        return;
-    if (has_type_p_witness_fast(d, WHEEL_PRIMES, NUM_PRIMES))
-        return;
     if (has_type_e_witness(d, &w))
         dataset_write_record(f, d, (uint32_t)w.a, (uint32_t)w.b);
     else
@@ -157,18 +156,43 @@ static inline void check_large(FILE *f, uint64_t d, uint64_t d_start, uint64_t d
 #endif
 
 /**
+ * @brief Return the bits k in [0, 64) with d_start <= d + k WHEEL_SIZE <= d_end.
+ *
+ * These k form an interval, so the result is a run of consecutive bits.
+ */
+static uint64_t range_bits(uint64_t d, uint64_t d_start, uint64_t d_end)
+{
+    if (d > d_end)
+        return 0;
+    uint64_t k_lo = (d >= d_start) ? 0 : (d_start - d + WHEEL_SIZE - 1) / WHEEL_SIZE;
+    uint64_t k_hi = (d_end - d) / WHEEL_SIZE;
+    if (k_hi > 63)
+        k_hi = 63;
+    if (k_lo > k_hi)
+        return 0;
+    return (~UINT64_C(0) >> (63 - k_hi)) & (~UINT64_C(0) << k_lo);
+}
+
+/**
  * @brief Scan [d_start, d_end], for d >= FAST_D_MIN.
  *
  * Only visits the d that the wheels cannot rule out (any other d has a type P
- * witness at 2 or at a wheel prime, or is type C2: d = 0, 12 mod 16, or type
- * C3: d = 0 mod 9, see make_tables.py), and checks them against the remaining
- * primes. Within each period of WHEEL_SIZE, the d are visited in no
- * particular order: each tuple of wheel terms gives one residue, see tables.h.
- * The partial sums stay below WHEEL_SIZE, with 2 * WHEEL_SIZE < 2^64.
+ * witness at 2 or at a wheel prime, or is type Cq, see make_tables.py). Goes
+ * through blocks of BLOCK_SIZE = 64 WHEEL_SIZE: for each residue r of the
+ * combined wheel, it sieves the 64 candidates base + r + k WHEEL_SIZE of the
+ * block at once, see sieve(), and decides the survivors with check_large().
+ * Within each block, the residues are visited in no particular order: each
+ * tuple of wheel terms gives one, see tables.h. The partial sums stay below
+ * WHEEL_SIZE, with 2 * WHEEL_SIZE < 2^64.
+ *
+ * Only the first and the last blocks can stick out of [d_start, d_end], and
+ * their candidates out of it are masked out.
  */
 static void scan_large(FILE *f, uint64_t d_start, uint64_t d_end)
 {
-    for (uint64_t base = d_start - d_start % WHEEL_SIZE; base <= d_end; base += WHEEL_SIZE)
+    for (uint64_t base = d_start - d_start % BLOCK_SIZE; base <= d_end; base += BLOCK_SIZE)
+    {
+        bool partial = base < d_start || d_end - base < BLOCK_SIZE - 1;
         for (int i0 = 0; i0 < NUM_WHEEL_TERMS_0; ++i0)
         {
             uint64_t s0 = WHEEL_TERMS_0[i0];
@@ -182,10 +206,21 @@ static void scan_large(FILE *f, uint64_t d_start, uint64_t d_end)
                     uint64_t r = s1 + WHEEL_TERMS_2[i2];
                     if (r >= WHEEL_SIZE)
                         r -= WHEEL_SIZE;
-                    check_large(f, base + r, d_start, d_end);
+                    uint64_t d = base + r;
+                    uint64_t bits = partial ? range_bits(d, d_start, d_end) : ~UINT64_C(0);
+                    bits = sieve(d, bits);
+                    while (bits)
+                    {
+                        // if bits = 0b101000 then __builtin_ctzll(bits) is 3,
+                        // and we'll check d + 3 * WHEEL_SIZE
+                        check_large(f, d + (uint64_t)__builtin_ctzll(bits) * WHEEL_SIZE);
+                        bits &= bits - 1;
+                        // clear the lowest set bit, so bits = 0b100000 now
+                    }
                 }
             }
         }
+    }
 }
 
 int main(int argc, char *argv[])
@@ -203,10 +238,10 @@ int main(int argc, char *argv[])
         fprintf(stderr, "d_end must be at most %" PRIu64 "\n", D_MAX_LIMIT);
         return 1;
     }
-    // scan_large() can have numbers up to d_max + WHEEL_SIZE
-    if (d_max > UINT64_MAX - WHEEL_SIZE)
+    // scan_large() can have numbers up to d_max + BLOCK_SIZE
+    if (d_max > UINT64_MAX - BLOCK_SIZE)
     {
-        fprintf(stderr, "d_end must be at most %" PRIu64 " with these wheels\n", UINT64_MAX - WHEEL_SIZE);
+        fprintf(stderr, "d_end must be at most %" PRIu64 " with these wheels\n", UINT64_MAX - BLOCK_SIZE);
         return 1;
     }
 

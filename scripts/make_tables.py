@@ -67,13 +67,19 @@ ODD_PRIMES: list[int] = [
 # (p, e): 2^4 for the prime 2, and p or p^2 for an odd prime p. A square p^2
 # also rules out the type Cp values, d = 0 mod p^2, which the worker recovers
 # by climbing. Their moduli multiply to the size of the combined wheel, and the
-# innermost list (here 13 * 31 * 37 * 41, 44688 residues, about 350 kB) is
-# meant to stay in L2 cache.
+# innermost list (here 19 * 23 * 29 * 31, 28800 residues, about 230 kB) is
+# meant to stay in L2 cache. The worker sieves BLOCK = 64 periods of the
+# combined wheel at once, see sieve_masks(), so the wheel size sets the
+# granularity of the chunks of the orchestrator.
 WHEELS = [
-    [(2, 4), (3, 2), (7, 1), (11, 1), (19, 1)],
-    [(5, 1), (17, 1), (23, 1), (29, 1)],
-    [(13, 1), (31, 1), (37, 1), (41, 1)],
+    [(2, 4), (3, 2), (7, 1), (11, 1)],
+    [(5, 1), (13, 1), (17, 1)],
+    [(19, 1), (23, 1), (29, 1), (31, 1)],
 ]
+
+# The number of wheel periods the worker sieves at once, one per bit of a
+# 64-bit word
+BLOCK = 64
 
 
 def nonzero_squares(modulus: int) -> set[int]:
@@ -250,6 +256,45 @@ def wheel_terms(
     return size, terms
 
 
+def sieve_masks(p: int, wheel_size: int) -> list[int]:
+    """Return the masks of the sieve at the odd prime p.
+
+    The worker sieves the candidates d + k W at once, for k in [0, BLOCK),
+    with W = wheel_size and d a residue of the combined wheel: bit k of a word
+    stands for d + k W. Whether p rules out d + k W, i.e. whether -(d + k W)
+    is a nonzero square mod p, only depends on i = d mod p and k, so it is
+    tabulated as one mask per i: ANDing the word with the mask of d mod p
+    clears the bits of the candidates that p rules out.
+
+    Args:
+        p: An odd prime, not dividing wheel_size.
+        wheel_size: The size W of the combined wheel.
+
+    Returns:
+        The BLOCK-bit masks, for i in [0, p): bit k of the i-th one is set iff
+        -(i + k W) is not a nonzero square mod p.
+
+    Examples:
+        Mod 5, -1 = 4 and -4 = 1 are the nonzero squares, so 5 rules out the
+        d = 1, 4 mod 5. With W = 16 = 1 mod 5, the candidates of d = 0 mod 5
+        are k mod 5, so 5 rules out k = 1, 4, 6, 9, ...: the lowest 10 bits of
+        the mask, from k = 9 down to k = 0, are
+
+        >>> f"{sieve_masks(5, 16)[0] & 0x3FF:010b}"
+        '0110101101'
+
+    """
+    squares = nonzero_squares(p)
+    return [
+        sum(
+            1 << k
+            for k in range(BLOCK)
+            if -(i + k * wheel_size) % p not in squares
+        )
+        for i in range(p)
+    ]
+
+
 def c_uint_type(max_value: int) -> str:
     """Return the smallest C unsigned integer type holding max_value.
 
@@ -323,8 +368,9 @@ def header(primes: list[int], wheels: list[list[tuple[int, int]]]) -> str:
         reverse=True,
     )
     wheel_size, terms = wheel_terms(wheels)
-    # The worker adds a term to a partial sum < WHEEL_SIZE before reducing it
-    if 2 * wheel_size >= 2**64:
+    # The worker adds a term to a partial sum < WHEEL_SIZE before reducing it,
+    # and steps through blocks of BLOCK periods
+    if 2 * wheel_size >= 2**64 or BLOCK * wheel_size >= 2**63:
         msg = f"Wheel size {wheel_size} is too large for 64 bits"
         raise click.ClickException(msg)
     root_type = c_uint_type(max_prime - 1)
@@ -340,6 +386,17 @@ def header(primes: list[int], wheels: list[list[tuple[int, int]]]) -> str:
         num_roots_rows.append("{" + c_array(len(r) for r in padded) + "}")
     roots_body = c_array(roots_rows)
     num_roots_body = c_array(num_roots_rows)
+
+    # One row per sieve prime (the primes after the wheel primes), padded up to
+    # MAX_PRIME with empty masks
+    sieve_rows = []
+    for p in primes[n_wheel_primes:]:
+        masks = sieve_masks(p, wheel_size)
+        padded = masks + [0] * (max_prime - len(masks))
+        sieve_rows.append(
+            "{" + c_array(f"UINT64_C(0x{m:016x})" for m in padded) + "}"
+        )
+    sieve_body = c_array(sieve_rows)
 
     climb_body = c_array(climb_squares)
     num_tuples = prod(len(ts) for ts in terms)
@@ -396,6 +453,21 @@ static const uint8_t NUM_ROOTS[NUM_PRIMES][MAX_PRIME] = {{{num_roots_body}}};
 #define WHEEL_SIZE UINT64_C({wheel_size})
 #define NUM_WHEELS {len(wheels)}
 {wheels_body}
+
+/**
+ * The worker goes through the d by blocks of BLOCK_SIZE = 64 WHEEL_SIZE: for
+ * each residue d of the combined wheel, it sieves the 64 candidates
+ * d + k WHEEL_SIZE of a block at once, with bit k of a 64-bit word for the
+ * k-th one. For the sieve primes, PRIMES[WHEEL_PRIMES ..], bit k of
+ * SIEVE_MASKS[j][i] is set iff -(i + k WHEEL_SIZE) is not a nonzero square
+ * mod p = PRIMES[WHEEL_PRIMES + j], for i in [0, p): ANDing the word with
+ * SIEVE_MASKS[j][d % p] clears the bits of the candidates p rules out (type P
+ * at p, for d >= FAST_D_MIN).
+ */
+#define BLOCK_SIZE UINT64_C({BLOCK * wheel_size})
+#define NUM_SIEVE_PRIMES (NUM_PRIMES - WHEEL_PRIMES)
+static const uint64_t SIEVE_MASKS[NUM_SIEVE_PRIMES][MAX_PRIME] =
+    {{{sieve_body}}};
 
 /**
  * The squares q^2 of the types Cq the wheels rule out, in decreasing order: 4

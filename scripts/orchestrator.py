@@ -1,10 +1,10 @@
 """Run the C worker in parallel over chunks of discriminants.
 
-The chunks are the periods of the wheels of the worker, [k W, (k + 1) W - 1]
-with W = WHEEL_SIZE, read from the tables.h the worker is compiled with: the
-worker goes through a whole period for any chunk it overlaps, so a smaller
-chunk would cost as much. Each chunk [cs, ce] gets its own dataset file,
-chunks/cs-ce.bin: together, these files form the dataset.
+The chunks are the blocks of the worker, [k B, (k + 1) B - 1] with
+B = BLOCK_SIZE, 64 periods of its wheels, read from the tables.h the worker is
+compiled with: the worker goes through a whole block for any chunk it
+overlaps, so a smaller chunk would cost as much. Each chunk [cs, ce] gets its
+own dataset file, chunks/cs-ce.bin: together, these files form the dataset.
 """
 
 import os
@@ -37,13 +37,13 @@ def parse_d(_ctx: click.Context, _param: click.Parameter, value: str) -> int:
     return int(d)
 
 
-def read_wheel_size(tables_path: Path) -> int:
-    """Read WHEEL_SIZE from the tables.h written by make_tables.py."""
+def read_block_size(tables_path: Path) -> int:
+    """Read BLOCK_SIZE from the tables.h written by make_tables.py."""
     match = re.search(
-        r"#define WHEEL_SIZE UINT64_C\((\d+)\)", tables_path.read_text()
+        r"#define BLOCK_SIZE UINT64_C\((\d+)\)", tables_path.read_text()
     )
     if match is None:
-        msg = f"{tables_path} does not define WHEEL_SIZE"
+        msg = f"{tables_path} does not define BLOCK_SIZE"
         raise click.ClickException(msg)
     return int(match.group(1))
 
@@ -196,7 +196,7 @@ def save_fsds(path: Path, fsds: list[int]) -> None:
     "--tables",
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
     default="./src/tables.h",
-    help="The tables.h the worker is compiled with, for its wheel size",
+    help="The tables.h the worker is compiled with, for its block size",
 )
 @click.option(
     "--output-dir",
@@ -213,7 +213,7 @@ def main(
     output_dir: Path,
 ) -> None:
     """Build the witness dataset of the discriminants in [start, end)."""
-    chunk_size = read_wheel_size(tables)
+    chunk_size = read_block_size(tables)
     chunks_dir = output_dir / "chunks"
     chunks_dir.mkdir(parents=True, exist_ok=True)
 

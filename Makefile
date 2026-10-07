@@ -12,10 +12,10 @@ worker: src/worker.c $(COMMON_SRC) $(COMMON_HDR)
 	$(CC) $(OPT_FLAGS) $(CFLAGS) src/worker.c $(COMMON_SRC) -lm -o $@
 
 # The same worker, with profile-guided optimization: the instrumented binary is
-# trained on PGO_TRAINING_CHUNK, which is one whole period of the wheels
-# (WHEEL_SIZE = 7302006324653040, see make_tables.py), since a smaller chunk
-# would mostly train on the d out of range. Training takes about an hour.
-PGO_TRAINING_CHUNK := 1000374866477466480 1007676872802119519
+# trained on PGO_TRAINING_CHUNK, which is one whole block of the worker
+# (BLOCK_SIZE = 308060912839680, see make_tables.py), since a smaller chunk
+# would mostly train on the d out of range.
+PGO_TRAINING_CHUNK := 1000273783990440960 1000581844903280639
 
 worker-prof: src/worker.c $(COMMON_SRC) $(COMMON_HDR) worker.profdata
 	$(CC) $(OPT_FLAGS) $(CFLAGS) -fprofile-instr-use=worker.profdata src/worker.c $(COMMON_SRC) -lm -o $@
