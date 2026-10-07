@@ -6,8 +6,62 @@ from pathlib import Path
 
 import click
 
-# The type P checks use the odd primes up to MAX_PRIME
-MAX_PRIME = 251
+# The odd primes of the type P checks, in increasing order
+ODD_PRIMES: list[int] = [
+    3,
+    5,
+    7,
+    11,
+    13,
+    17,
+    19,
+    23,
+    29,
+    31,
+    37,
+    41,
+    43,
+    47,
+    53,
+    59,
+    61,
+    67,
+    71,
+    73,
+    79,
+    83,
+    89,
+    97,
+    101,
+    103,
+    107,
+    109,
+    113,
+    127,
+    131,
+    137,
+    139,
+    149,
+    151,
+    157,
+    163,
+    167,
+    173,
+    179,
+    181,
+    191,
+    193,
+    197,
+    199,
+    211,
+    223,
+    227,
+    229,
+    233,
+    239,
+    241,
+    251,
+]
 
 # The wheels, from outermost to innermost, as lists of factors p^e given as
 # (p, e): 2^4 for the prime 2, and p or p^2 for an odd prime p. A square p^2
@@ -22,25 +76,46 @@ WHEELS = [
 ]
 
 
-def odd_primes(bound: int) -> list[int]:
-    """Return the odd primes up to bound, in increasing order."""
-    return [
-        n
-        for n in range(3, bound + 1, 2)
-        if all(n % k for k in range(3, int(n**0.5) + 1, 2))
-    ]
-
-
 def nonzero_squares(modulus: int) -> set[int]:
-    """Return the nonzero squares mod modulus."""
+    """Return the nonzero squares mod modulus.
+
+    Args:
+        modulus: The modulus, at least 2.
+
+    Returns:
+        The x^2 mod modulus for x in [1, modulus), without 0.
+
+    Examples:
+        >>> nonzero_squares(7)
+        {1, 2, 4}
+
+        Mod 9, 3^2 = 6^2 = 0 is left out:
+
+        >>> nonzero_squares(9)
+        {1, 4, 7}
+
+    """
     return {x * x % modulus for x in range(1, modulus)} - {0}
 
 
 def square_roots(p: int) -> list[list[int]]:
     """Return the square roots of -r mod p, for each r in [0, p).
 
-    The r-th list holds the b in [0, p) with b^2 + r = 0 mod p, in increasing
-    order: [0] for r = 0, two roots if -r is a nonzero square, none otherwise.
+    Args:
+        p: An odd prime.
+
+    Returns:
+        A list whose r-th element is the list of the b in [0, p) with
+        b^2 + r = 0 mod p, in increasing order: [0] for r = 0, two roots if
+        -r is a nonzero square mod p, and none otherwise.
+
+    Examples:
+        Mod 5, -1 = 4 = 2^2 = 3^2 and -4 = 1 = 1^2 = 4^2, while -2 = 3 and
+        -3 = 2 are not squares:
+
+        >>> square_roots(5)
+        [[0], [2, 3], [], [], [1, 4]]
+
     """
     roots: list[list[int]] = [[] for _ in range(p)]
     for b in range(p):
@@ -53,11 +128,36 @@ def factor_residues(p: int, e: int) -> list[int]:
 
     These are the residues r such that the factor does not rule out the
     d = r mod p^e, i.e.:
+
     - for 2^4, r = 0, 3 mod 4 (valid discriminant), but r not 0, 12 mod 16
       (type C2: r / 4 is a discriminant) nor 7 mod 8 (type P at 2, see
       has_type_p_witness() in forms.c), i.e. r in {3, 4, 8, 11};
     - for p or p^2, -r a zero or non-square mod p, and for p^2, r not 0 mod
       p^2 (type Cp: r / p^2 is a discriminant).
+
+    Args:
+        p: 2, or an odd prime.
+        e: 4 for p = 2, and 1 or 2 otherwise.
+
+    Returns:
+        The kept residues, in increasing order.
+
+    Examples:
+        >>> factor_residues(2, 4)
+        [3, 4, 8, 11]
+
+        Mod 5, -1 = 4 and -4 = 1 are nonzero squares, so 5 rules out the d = 1
+        and d = 4 mod 5:
+
+        >>> factor_residues(5, 1)
+        [0, 2, 3]
+
+        Mod 3, -2 = 1 is a nonzero square, so 3 rules out the d = 2 mod 3,
+        i.e. 2, 5 and 8 mod 9, and 9 also rules out 0 mod 9 (type C3):
+
+        >>> factor_residues(3, 2)
+        [1, 3, 4, 6, 7]
+
     """
     if p == 2:
         return [3, 4, 8, 11]
@@ -69,11 +169,29 @@ def factor_residues(p: int, e: int) -> list[int]:
 
 
 def wheel_residues(wheel: list[tuple[int, int]]) -> tuple[int, list[int]]:
-    """Return the modulus of a wheel and its sorted kept residues.
+    """Return the modulus of a wheel and its kept residues.
 
     The modulus is the product of the factors of the wheel, and the kept
-    residues are those that each factor keeps, combined with the
-    Chinese remainder theorem one factor at a time.
+    residues are those that each factor keeps, combined with the Chinese
+    remainder theorem one factor at a time.
+
+    Args:
+        wheel: The factors of the wheel, as (p, e) pairs for p^e, see
+            factor_residues(). Their primes are distinct.
+
+    Returns:
+        The modulus M, and the residues r mod M that each factor p^e keeps,
+        i.e. such that r mod p^e is in factor_residues(p, e), in increasing
+        order.
+
+    Examples:
+        3 keeps 0 and 1 mod 3, and 5 keeps 0, 2 and 3 mod 5, so the wheel
+        3 * 5 keeps the 2 * 3 residues mod 15 with these residues, e.g.
+        13 = 1 mod 3 and 13 = 3 mod 5:
+
+        >>> wheel_residues([(3, 1), (5, 1)])
+        (15, [0, 3, 7, 10, 12, 13])
+
     """
     modulus, residues = 1, [0]
     for p, e in wheel:
@@ -99,6 +217,28 @@ def wheel_terms(
     residues are the r = sum of the r_i e_i mod W, over all the tuples of kept
     residues r_i mod M_i, where e_i = 1 mod M_i and e_i = 0 mod W / M_i. The
     terms of wheel i are the r_i e_i mod W.
+
+    Args:
+        wheels: The wheels, from outermost to innermost, each a list of (p, e)
+            factors as in wheel_residues(). Their primes are distinct.
+
+    Returns:
+        The size W, and for each wheel, its terms r_i e_i mod W, in the order
+        of the kept residues r_i of wheel_residues().
+
+    Examples:
+        For the wheels 16 and 5, W = 80, e_0 = 65 (= 1 mod 16, 0 mod 5) and
+        e_1 = 16 (= 0 mod 16, 1 mod 5). The residues 3, 4, 8, 11 mod 16 give
+        the terms 3 * 65 = 35, 20, 40, 75 mod 80, and 0, 2, 3 mod 5 give 0, 32,
+        48:
+
+        >>> wheel_terms([[(2, 4)], [(5, 1)]])
+        (80, [[35, 20, 40, 75], [0, 32, 48]])
+
+        A sum of terms can exceed W, which is why it is reduced mod W: the
+        terms of 11 mod 16 and 3 mod 5 give 75 + 48 = 123 = 43 mod 80, and
+        indeed 43 = 11 mod 16 and 43 = 3 mod 5.
+
     """
     moduli_residues = [wheel_residues(w) for w in wheels]
     size = prod(m for m, _ in moduli_residues)
@@ -111,7 +251,18 @@ def wheel_terms(
 
 
 def c_uint_type(max_value: int) -> str:
-    """Return the smallest C unsigned integer type holding max_value."""
+    """Return the smallest C unsigned integer type holding max_value.
+
+    Args:
+        max_value: The largest value the type must hold.
+
+    Returns:
+        uint8_t, uint16_t, uint32_t or uint64_t.
+
+    Raises:
+        ValueError: If max_value does not fit in 64 bits.
+
+    """
     for bits in (8, 16, 32, 64):
         if max_value < 2**bits:
             return f"uint{bits}_t"
@@ -120,15 +271,37 @@ def c_uint_type(max_value: int) -> str:
 
 
 def c_array(values: Iterable[object]) -> str:
-    """Format values as the body of a C array initializer, on one line."""
+    """Format values as the body of a C array initializer, on one line.
+
+    Args:
+        values: The elements, formatted with str().
+
+    Returns:
+        The elements, separated by commas.
+
+    """
     return ", ".join(map(str, values))
 
 
 def header(primes: list[int], wheels: list[list[tuple[int, int]]]) -> str:
-    """Return the contents of tables.h, for wheels from outermost to innermost.
+    """Return the contents of tables.h.
 
-    The odd primes of the wheels must be the smallest ones of primes, since
-    the worker checks the others, PRIMES[WHEEL_PRIMES ..], one d at a time.
+    Args:
+        primes: The odd primes of the type P checks, in increasing order.
+        wheels: The wheels, from outermost to innermost, as in wheel_terms().
+            Their odd primes must be the smallest ones of primes, since the
+            worker checks the others, PRIMES[WHEEL_PRIMES ..], one d at a
+            time.
+
+    Returns:
+        The C header, see the comments in it.
+
+    Raises:
+        click.ClickException: If a wheel factor is not 2^4, p or p^2 for an
+            odd prime p, if the wheel primes are not 2 and the smallest of
+            primes, each once, or if the wheel size is too large for the
+            64-bit arithmetic of the worker.
+
     """
     max_prime = max(primes)
     factors = [f for w in wheels for f in w]
@@ -252,8 +425,8 @@ static const uint64_t CLIMB_SQUARES[NUM_CLIMB_SQUARES] = {{{climb_body}}};
     help="Generated header (default: tables.h)",
 )
 def main(output: Path) -> None:
-    """Generate the tables for the odd primes up to MAX_PRIME."""
-    output.write_text(header(odd_primes(MAX_PRIME), WHEELS))
+    """Generate the tables for ODD_PRIMES."""
+    output.write_text(header(ODD_PRIMES, WHEELS))
 
 
 if __name__ == "__main__":
