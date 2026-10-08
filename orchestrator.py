@@ -3,7 +3,8 @@
 The worker scans block N, the discriminant magnitudes in [N B, (N + 1) B - 1],
 where B = BLOCK_SIZE, 64 periods of its wheels, is read from tables.npz,
 generated with the tables.h the worker is compiled with. Each block gets its
-own dataset file, chunks/N.bin: together, these files form the dataset.
+own dataset file in chunks/, see block_path(): together, these files form the
+dataset.
 """
 
 import os
@@ -20,6 +21,9 @@ from joblib import Parallel, delayed
 # The largest supported discriminant magnitude, D_MAX_LIMIT in forms.h: the
 # worker only takes the blocks that end at or below it
 D_MAX = 10**33
+
+# The number of digits of the names of the dataset files, see block_path()
+BLOCK_DIGITS = 12
 
 
 def read_block_size(tables_path: Path) -> int:
@@ -60,8 +64,22 @@ def available_gpus() -> list[str]:
 
 
 def block_path(chunks_dir: Path, block: int) -> Path:
-    """Return the dataset file of a block."""
-    return chunks_dir / f"{block}.bin"
+    """Return the dataset file of a block.
+
+    Its name is the index of the block, padded to BLOCK_DIGITS digits. It sits
+    in nested directories named after the digits before the last 3, 3 at a
+    time from the right, so that a directory holds at most 1000 entries:
+
+    >>> block_path(Path("chunks"), 1234567)
+    PosixPath('chunks/000/001/234/000001234567.bin')
+    """
+    name = f"{block:0{BLOCK_DIGITS}d}"
+    directories = []
+    prefix = name[:-3]
+    while prefix:
+        directories.insert(0, prefix[-3:])
+        prefix = prefix[:-3]
+    return chunks_dir.joinpath(*directories, f"{name}.bin")
 
 
 def job(
@@ -77,6 +95,7 @@ def job(
 
     Returns (block, fs_discriminants).
     """
+    output.parent.mkdir(parents=True, exist_ok=True)
     tmp_output = output.with_name(output.name + ".tmp")
     cmd = [binary_path, str(block), str(tmp_output)]
     fs_discriminants = []
@@ -161,6 +180,9 @@ def resolve_end_block(
     n_blocks_max = (D_MAX + 1) // block_size
     if end_block > n_blocks_max:
         msg = f"Blocks must end at or below 1e33, i.e. <= {n_blocks_max}"
+        raise click.BadParameter(msg, param_hint="--end / --end-block")
+    if end_block > 10**BLOCK_DIGITS:
+        msg = f"Block indices must have at most {BLOCK_DIGITS} digits"
         raise click.BadParameter(msg, param_hint="--end / --end-block")
     return end_block
 
