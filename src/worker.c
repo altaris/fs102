@@ -45,7 +45,7 @@ static inline uint64_t sieve(uint64_t d, uint64_t bits)
 }
 
 /**
- * @brief Write the FS record (d, 0, 0), and report d on stdout.
+ * @brief Write the FS record (d, 0, 0), and report d on stdout, in hexadecimal.
  *
  * FS discriminants are rare: flush so the caller sees them right away instead
  * of when the (pipe) buffer fills up.
@@ -53,7 +53,7 @@ static inline uint64_t sieve(uint64_t d, uint64_t bits)
 static void write_fs_record(FILE *f, uint64_t d)
 {
     dataset_write_record(f, d, 0, 0);
-    printf("%" PRIu64 "\n", d);
+    printf("%" PRIx64 "\n", d); // hexadecimal, read by the orchestrator
     fflush(stdout);
 }
 

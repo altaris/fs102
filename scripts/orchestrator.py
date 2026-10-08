@@ -41,8 +41,8 @@ def job(binary_path: str, block: int, output: Path) -> tuple[int, list[int]]:
 
     The binary writes the dataset of the block as it goes, to a temporary
     file that only replaces output once the binary succeeded, so an existing
-    output is never partial. It also prints one FS discriminant per line,
-    which are reported as they come.
+    output is never partial. It also prints one FS discriminant per line, in
+    hexadecimal, which are reported in decimal as they come.
 
     Returns (block, fs_discriminants).
     """
@@ -54,7 +54,7 @@ def job(binary_path: str, block: int, output: Path) -> tuple[int, list[int]]:
     ) as worker:
         assert worker.stdout is not None  # noqa: S101 (stdout=PIPE)
         for line in worker.stdout:
-            d = int(line)
+            d = int(line, 16)
             fs_discriminants.append(d)
             click.echo(f"FS discriminant found: {d}")
     if worker.returncode != 0:
