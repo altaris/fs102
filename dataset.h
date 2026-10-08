@@ -13,9 +13,9 @@
  * the records of the d whose root is in the block, the root being the first
  * of d, its parent, its parent's parent, ... that is not type Cq, where the
  * parent of d is its quotient by the largest q^2 of CLIMB_SQUARES (in
- * tables.h) such that it has type Cq. They are not in increasing order. The
- * file ends with a trailer of 256 set bits. All integers are unsigned,
- * little-endian.
+ * tables.h) such that it has type Cq. They are not in increasing order. All
+ * integers are unsigned, little-endian. Older files end with a trailer, a
+ * record of 256 set bits.
  */
 
 #include <stdbool.h>
@@ -26,7 +26,6 @@
 
 void dataset_write_header(FILE *f, uint64_t wheel_size, uint64_t block, int n_primes);
 void dataset_write_record(FILE *f, uint128_t d, uint64_t a, uint64_t b);
-void dataset_write_trailer(FILE *f);
 
 /**
  * @brief Read a header, as written by dataset_write_header().
@@ -36,8 +35,8 @@ void dataset_write_trailer(FILE *f);
 bool dataset_read_header(FILE *f, uint64_t *wheel_size, uint64_t *block, int *n_primes);
 
 /**
- * @brief Read a record, as written by dataset_write_record(): the trailer
- *        reads as the record (2^128 - 1, 2^64 - 1, 2^64 - 1).
+ * @brief Read a record, as written by dataset_write_record(): the trailer of
+ *        older files reads as the record (2^128 - 1, 2^64 - 1, 2^64 - 1).
  *
  * @return true, or false if the file ends before.
  */

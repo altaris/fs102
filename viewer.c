@@ -41,8 +41,8 @@ static void print_record(uint128_t d, uint64_t a, uint64_t b)
 /**
  * @brief Show the header of a dataset file, its records, and their number.
  *
- * The records are read up to the trailer, which must end the file: a file
- * without it is incomplete.
+ * The records are read up to the end of the file, or up to the trailer of
+ * older files.
  */
 int main(int argc, char *argv[])
 {

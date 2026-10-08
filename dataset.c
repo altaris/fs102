@@ -24,11 +24,6 @@ void dataset_write_record(FILE *f, uint128_t d, uint64_t a, uint64_t b)
     write_uint(f, b, 8);
 }
 
-void dataset_write_trailer(FILE *f)
-{
-    dataset_write_record(f, ~(uint128_t)0, UINT64_MAX, UINT64_MAX);
-}
-
 /**
  * @brief Read n_bytes bytes into x, little-endian.
  *

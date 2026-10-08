@@ -245,7 +245,6 @@ int main(int argc, char *argv[])
     if (block == 0)
         scan_small(f, 3, FAST_D_MIN - 1);
     scan_large(f, block);
-    dataset_write_trailer(f);
 
     if (ferror(f) || fclose(f) != 0)
     {

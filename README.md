@@ -85,10 +85,9 @@ the block.
 | ------- | ------------- | --------------------------------------------------------------------------------------------------- |
 | header  | 17 bytes      | $W$ and $N$ (64 bits each), number of odd primes (8 bits) used to define type P; $2$ is always used |
 | records | 32 bytes each | $D$ (128 bits), $a$ and $b$ (64 bits each), in no particular order                                  |
-| trailer | 32 bytes      | 256 bits of just `1`'s                                                                              |
 
 All integers are unsigned and little-endian; $D$ is written as its low 64 bits,
-then its high 64 bits.
+then its high 64 bits. Older files end with a trailer of 256 bits of just `1`'s.
 
 A type E $D$ is recorded as $(D, a, b)$. The witness is of course
 $a x^2 + b x y + c y^2$ where $c = (b^2 + D)/4a$. A fully symmetric $D$ is
