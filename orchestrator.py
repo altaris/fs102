@@ -1,19 +1,19 @@
 """Run the worker in parallel over blocks of discriminants, one per GPU.
 
 The worker scans block N, the discriminant magnitudes in [N B, (N + 1) B - 1],
-where B = BLOCK_SIZE, 64 periods of its wheels, is read from the tables.h the
-worker is compiled with. Each block gets its own dataset file, chunks/N.bin:
-together, these files form the dataset.
+where B = BLOCK_SIZE, 64 periods of its wheels, is read from tables.npz,
+generated with the tables.h the worker is compiled with. Each block gets its
+own dataset file, chunks/N.bin: together, these files form the dataset.
 """
 
 import os
 import queue
-import re
 import subprocess
 import time
 from pathlib import Path
 
 import click
+import numpy as np
 from joblib import Parallel, delayed
 
 # The largest supported discriminant magnitude, D_MAX_LIMIT in forms.h: the
@@ -22,14 +22,8 @@ D_MAX = 10**33
 
 
 def read_block_size(tables_path: Path) -> int:
-    """Read BLOCK_SIZE from the tables.h written by make_tables.py."""
-    match = re.search(
-        r"#define BLOCK_SIZE UINT64_C\((\d+)\)", tables_path.read_text()
-    )
-    if match is None:
-        msg = f"{tables_path} does not define BLOCK_SIZE"
-        raise click.ClickException(msg)
-    return int(match.group(1))
+    """Read BLOCK_SIZE = 64 WHEEL_SIZE from the tables.npz of the worker."""
+    return 64 * int(np.load(tables_path)["wheel_size"])
 
 
 def available_gpus() -> list[str]:
@@ -156,8 +150,8 @@ def save_fsds(path: Path, fsds: list[int]) -> None:
 @click.option(
     "--tables",
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
-    default="./out/tables.h",
-    help="The tables.h the worker is compiled with, for its block size",
+    default="./out/tables.npz",
+    help="The tables.npz of the worker, for its block size",
 )
 @click.option(
     "--output-dir",
