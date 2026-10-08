@@ -10,6 +10,7 @@ import os
 import queue
 import subprocess
 import time
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import click
@@ -24,6 +25,27 @@ D_MAX = 10**33
 def read_block_size(tables_path: Path) -> int:
     """Read BLOCK_SIZE = 64 WHEEL_SIZE from the tables.npz of the worker."""
     return 64 * int(np.load(tables_path)["wheel_size"])
+
+
+def parse_magnitude(
+    _ctx: click.Context, _param: click.Parameter, text: str | None
+) -> int | None:
+    """Parse a discriminant magnitude, for --end.
+
+    Accepts an integer written in decimal, like 123, or with an exponent, like
+    1e22, without rounding: 1.5e3 is 1500, but 1.5 is rejected.
+    """
+    if text is None:
+        return None
+    msg = f"{text} is not a nonnegative integer such as 123 or 1e22"
+    try:
+        value = Decimal(text)
+    except InvalidOperation:
+        raise click.BadParameter(msg) from None
+    is_integer = value.is_finite() and value == value.to_integral_value()
+    if not is_integer or value < 0:
+        raise click.BadParameter(msg)
+    return int(value)
 
 
 def available_gpus() -> list[str]:
@@ -130,9 +152,16 @@ def save_fsds(path: Path, fsds: list[int]) -> None:
     "--end-block",
     type=click.IntRange(min=0),
     default=None,
+    help="End block, not inclusive (default: from --end)",
+)
+@click.option(
+    "--end",
+    type=str,
+    default=None,
+    callback=parse_magnitude,
     help=(
-        "End block, not inclusive (default: after the last block that ends at "
-        "or below 10^20)"
+        "Scan the blocks that end at or below this magnitude, e.g. 1e22 "
+        "(default: 1e20); not with --end-block"
     ),
 )
 @click.option(
@@ -162,6 +191,7 @@ def save_fsds(path: Path, fsds: list[int]) -> None:
 def main(
     start_block: int,
     end_block: int | None,
+    end: int | None,
     gpus: str | None,
     binary: str,
     tables: Path,
@@ -170,8 +200,16 @@ def main(
     """Build the witness dataset of the blocks in [start_block, end_block)."""
     block_size = read_block_size(tables)
     n_blocks_max = (D_MAX + 1) // block_size
+    if end_block is not None and end is not None:
+        msg = "--end and --end-block are mutually exclusive"
+        raise click.UsageError(msg)
     if end_block is None:
-        end_block = (10**20 + 1) // block_size
+        end = 10**20 if end is None else end
+        if end > D_MAX:
+            msg = "The end must be at or below 1e33"
+            raise click.BadParameter(msg, param_hint="--end")
+        # The blocks [0, end_block) are the ones that end at or below end
+        end_block = (end + 1) // block_size
     if end_block > n_blocks_max:
         msg = f"Blocks must end at or below 10^33, i.e. <= {n_blocks_max}"
         raise click.BadParameter(msg, param_hint="--end-block")
