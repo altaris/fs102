@@ -1,15 +1,16 @@
 CC := clang
 PROFDATA := llvm-profdata
 OPT_FLAGS := -O3 -march=native -funroll-loops -std=c99
+OUT := out
 
-COMMON_SRC := src/forms.c src/dataset.c
-COMMON_HDR := src/forms.h src/dataset.h src/tables.h
+COMMON_SRC := forms.c dataset.c
+COMMON_HDR := forms.h dataset.h $(OUT)/tables.h
 
 
-all: worker
+all: $(OUT)/worker
 
-worker: src/worker.c $(COMMON_SRC) $(COMMON_HDR)
-	$(CC) $(OPT_FLAGS) $(CFLAGS) src/worker.c $(COMMON_SRC) -lm -o $@
+$(OUT)/worker: worker.c $(COMMON_SRC) $(COMMON_HDR)
+	$(CC) $(OPT_FLAGS) $(CFLAGS) -I$(OUT) worker.c $(COMMON_SRC) -lm -o $@
 
 # The same worker, with profile-guided optimization: the instrumented binary is
 # trained on PGO_TRAINING_CHUNK, which is one whole block of the worker
@@ -17,24 +18,25 @@ worker: src/worker.c $(COMMON_SRC) $(COMMON_HDR)
 # would mostly train on the d out of range.
 PGO_TRAINING_CHUNK := 1000273783990440960 1000581844903280639
 
-worker-prof: src/worker.c $(COMMON_SRC) $(COMMON_HDR) worker.profdata
-	$(CC) $(OPT_FLAGS) $(CFLAGS) -fprofile-instr-use=worker.profdata src/worker.c $(COMMON_SRC) -lm -o $@
+$(OUT)/worker-prof: worker.c $(COMMON_SRC) $(COMMON_HDR) $(OUT)/worker.profdata
+	$(CC) $(OPT_FLAGS) $(CFLAGS) -I$(OUT) -fprofile-instr-use=$(OUT)/worker.profdata worker.c $(COMMON_SRC) -lm -o $@
 
-worker.profdata: src/worker.c $(COMMON_SRC) $(COMMON_HDR)
-	$(CC) $(OPT_FLAGS) $(CFLAGS) -fprofile-instr-generate src/worker.c $(COMMON_SRC) -lm -o worker-instr
-	LLVM_PROFILE_FILE=worker.profraw ./worker-instr $(PGO_TRAINING_CHUNK) /dev/null > /dev/null
-	$(PROFDATA) merge -o $@ worker.profraw
-	rm -f worker-instr worker.profraw
+$(OUT)/worker.profdata: worker.c $(COMMON_SRC) $(COMMON_HDR)
+	$(CC) $(OPT_FLAGS) $(CFLAGS) -I$(OUT) -fprofile-instr-generate worker.c $(COMMON_SRC) -lm -o $(OUT)/worker-instr
+	LLVM_PROFILE_FILE=$(OUT)/worker.profraw $(OUT)/worker-instr $(PGO_TRAINING_CHUNK) /dev/null > /dev/null
+	$(PROFDATA) merge -o $@ $(OUT)/worker.profraw
+	rm -f $(OUT)/worker-instr $(OUT)/worker.profraw
 
-src/tables.h: scripts/make_tables.py
-	@-rm src/tables.h
-	uv run scripts/make_tables.py --output $@
+$(OUT)/tables.h: make_tables.py
+	@mkdir -p $(OUT)
+	@-rm -f $@
+	uv run make_tables.py --output $@
 
 lint:
-	clang-format --style=Microsoft -i src/*.c src/forms.h src/dataset.h
-	uvx ruff check --fix scripts/*.py
+	clang-format --style=Microsoft -i *.c forms.h dataset.h
+	uvx ruff check --fix *.py
 
 clean:
-	-rm -f worker worker-prof worker.profdata src/tables.h
+	-rm -rf $(OUT)
 
 .PHONY: all lint clean

@@ -130,13 +130,13 @@ def save_fsds(path: Path, fsds: list[int]) -> None:
 @click.option(
     "--binary",
     type=click.Path(exists=True),  # don't need it as a pathlib.Path
-    default="./worker",
+    default="./out/worker",
     help="Path to compiled C worker binary",
 )
 @click.option(
     "--tables",
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
-    default="./src/tables.h",
+    default="./out/tables.h",
     help="The tables.h the worker is compiled with, for its block size",
 )
 @click.option(

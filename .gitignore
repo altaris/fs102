@@ -2,11 +2,8 @@
 # Project
 # =============================================================================
 
-/worker
-/worker-prof
-/worker.profdata
+/out/
 /results*
-src/tables.h
 *.pdf
 
 

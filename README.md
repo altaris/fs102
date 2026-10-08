@@ -70,9 +70,9 @@ $252005 / 9 > 7392$, this search never happens with the known 101 FSDs.
 ### Checking a type E witness
 
 Type E discriminants, along with a witness, are stored in a database that
-`scripts/orchestrator.py` and `src/worker.c` generate.
+`orchestrator.py` and `worker.c` generate.
 
-`scripts/orchestrator.py` runs the worker over blocks of discriminant
+`orchestrator.py` runs the worker over blocks of discriminant
 magnitude $D$: with $W$ the size of the wheel of the worker, block $N$ is
 $[64 N W, 64 (N + 1) W - 1]$. The worker records the $D$ that are neither type
 P nor type C2 nor type C3, the $D < 252005$, and the $D$ it checks when
