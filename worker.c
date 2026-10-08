@@ -220,8 +220,8 @@ int main(int argc, char *argv[])
     if (argc != 3)
     {
         fprintf(stderr, "Usage: %s <block> <output>\n", argv[0]);
-        fprintf(stderr, "  Scans block N, i.e. [N B, (N + 1) B - 1] with B = %" PRIu64 ", for N <= %" PRIu64 "\n",
-                BLOCK_SIZE, max_block);
+        fprintf(stderr, "  Scans block N, i.e. [N B, (N + 1) B - 1] with B = 64 * %" PRIu64 ", for N <= %" PRIu64 "\n",
+                WHEEL_SIZE, max_block);
         return 1;
     }
 

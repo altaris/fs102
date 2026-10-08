@@ -77,7 +77,7 @@ ODD_PRIMES: list[int] = [
 # combined wheel at once, see sieve_masks(), so the wheel size sets the
 # granularity of the chunks of the orchestrator.
 WHEELS = [
-    [(37, 1), (41, 1)],
+    [(37, 1), (41, 1), (43, 1)],
     [(2, 4), (3, 2), (7, 1), (11, 1)],
     [(5, 1), (13, 1), (17, 1)],
     [(19, 1), (23, 1), (29, 1), (31, 1)],
@@ -381,7 +381,9 @@ def header(
     )
     wheel_size = int(tables["wheel_size"])
     terms = [tables[f"wheel_terms_{i}"].tolist() for i in range(len(wheels))]
-    if 2 * wheel_size >= 2**64 or BLOCK * wheel_size >= 2**64:
+    # The sums of wheel terms are reduced mod wheel_size from below
+    # 2 wheel_size, in 64 bits; BLOCK_SIZE is 128 bits, so it can exceed 2^64
+    if 2 * wheel_size >= 2**64:
         msg = f"Wheel size {wheel_size} is too large for 64 bits"
         raise click.ClickException(msg)
     # In block 0, only the k = 0 candidates can be below FAST_D_MIN
@@ -468,7 +470,7 @@ static const uint8_t NUM_ROOTS[NUM_PRIMES][MAX_PRIME] = {{{num_roots_body}}};
 
 /**
  * The worker goes through the d by blocks of BLOCK_SIZE = BLOCK_PERIODS
- * WHEEL_SIZE, with BLOCK_PERIODS = 64: for
+ * WHEEL_SIZE, with BLOCK_PERIODS = 64, a 128-bit value: for
  * each residue d of the combined wheel, it sieves the 64 candidates
  * d + k WHEEL_SIZE of a block at once, with bit k of a 64-bit word for the
  * k-th one. For the sieve primes, PRIMES[WHEEL_PRIMES ..], bit k of
@@ -478,7 +480,7 @@ static const uint8_t NUM_ROOTS[NUM_PRIMES][MAX_PRIME] = {{{num_roots_body}}};
  * at p, for d >= FAST_D_MIN).
  */
 #define BLOCK_PERIODS {BLOCK}
-#define BLOCK_SIZE UINT64_C({BLOCK * wheel_size})
+#define BLOCK_SIZE ((unsigned __int128)BLOCK_PERIODS * WHEEL_SIZE)
 #define NUM_SIEVE_PRIMES (NUM_PRIMES - WHEEL_PRIMES)
 static const uint64_t SIEVE_MASKS[NUM_SIEVE_PRIMES][MAX_PRIME] =
     {{{sieve_body}}};
