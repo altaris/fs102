@@ -72,6 +72,7 @@ ODD_PRIMES: list[int] = [
 # combined wheel at once, see sieve_masks(), so the wheel size sets the
 # granularity of the chunks of the orchestrator.
 WHEELS = [
+    [(37, 1), (41, 1)],
     [(2, 4), (3, 2), (7, 1), (11, 1)],
     [(5, 1), (13, 1), (17, 1)],
     [(19, 1), (23, 1), (29, 1), (31, 1)],

@@ -221,8 +221,8 @@ __attribute__((noinline)) static void check_survivors(FILE *f, uint64_t block, u
     }
 }
 
-#if NUM_WHEELS != 3
-#error "scan_large() expects 3 wheels"
+#if NUM_WHEELS != 4
+#error "scan_large() expects 4 wheels"
 #endif
 
 #if BLOCK_PERIODS != 64
@@ -260,14 +260,18 @@ static void scan_large(FILE *f, uint64_t block)
                 s1 -= WHEEL_SIZE;
             for (int i2 = 0; i2 < NUM_WHEEL_TERMS_2; ++i2)
             {
-                uint64_t r = s1 + WHEEL_TERMS_2[i2];
-                if (r >= WHEEL_SIZE)
-                    r -= WHEEL_SIZE;
-                // if r too small, all bits are 0 so the sieve returns 0 and no
-                // survivor checks happen              ↓
-                uint64_t bits = sieve(r, (r < r_low) ? ~UINT64_C(1) : ~UINT64_C(0));
-                if (bits)
-                    check_survivors(f, block, r, bits);
+                uint64_t s2 = s1 + WHEEL_TERMS_2[i2];
+                if (s2 >= WHEEL_SIZE)
+                    s2 -= WHEEL_SIZE;
+                for (int i3 = 0; i3 < NUM_WHEEL_TERMS_3; ++i3)
+                {
+                    uint64_t r = s2 + WHEEL_TERMS_3[i3];
+                    if (r >= WHEEL_SIZE)
+                        r -= WHEEL_SIZE;
+                    uint64_t bits = sieve(r, (r < r_low) ? ~UINT64_C(1) : ~UINT64_C(0));
+                    if (bits)
+                        check_survivors(f, block, r, bits);
+                }
             }
         }
     }
