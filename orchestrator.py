@@ -141,6 +141,30 @@ def save_fsds(path: Path, fsds: list[int]) -> None:
         f.writelines(f"{d}\n" for d in fsds)
 
 
+def resolve_end_block(
+    end_block: int | None, end: int | None, block_size: int
+) -> int:
+    """Return the end block, not inclusive, from --end-block or --end.
+
+    Without either, end is 1e20. The blocks before the end block are the ones
+    that end at or below end.
+    """
+    if end_block is not None and end is not None:
+        msg = "--end and --end-block are mutually exclusive"
+        raise click.UsageError(msg)
+    if end_block is None:
+        end = 10**20 if end is None else end
+        if end > D_MAX:
+            msg = "The end must be at or below 1e33"
+            raise click.BadParameter(msg, param_hint="--end")
+        end_block = (end + 1) // block_size
+    n_blocks_max = (D_MAX + 1) // block_size
+    if end_block > n_blocks_max:
+        msg = f"Blocks must end at or below 1e33, i.e. <= {n_blocks_max}"
+        raise click.BadParameter(msg, param_hint="--end / --end-block")
+    return end_block
+
+
 @click.command()
 @click.option(
     "--start-block",
@@ -199,20 +223,7 @@ def main(
 ) -> None:
     """Build the witness dataset of the blocks in [start_block, end_block)."""
     block_size = read_block_size(tables)
-    n_blocks_max = (D_MAX + 1) // block_size
-    if end_block is not None and end is not None:
-        msg = "--end and --end-block are mutually exclusive"
-        raise click.UsageError(msg)
-    if end_block is None:
-        end = 10**20 if end is None else end
-        if end > D_MAX:
-            msg = "The end must be at or below 1e33"
-            raise click.BadParameter(msg, param_hint="--end")
-        # The blocks [0, end_block) are the ones that end at or below end
-        end_block = (end + 1) // block_size
-    if end_block > n_blocks_max:
-        msg = f"Blocks must end at or below 10^33, i.e. <= {n_blocks_max}"
-        raise click.BadParameter(msg, param_hint="--end-block")
+    end_block = resolve_end_block(end_block, end, block_size)
 
     chunks_dir = output_dir / "chunks"
     chunks_dir.mkdir(parents=True, exist_ok=True)
