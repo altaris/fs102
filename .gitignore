@@ -5,7 +5,7 @@
 /worker
 /worker-prof
 /worker.profdata
-/results/
+/results*
 src/tables.h
 *.pdf
 
