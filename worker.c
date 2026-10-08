@@ -6,6 +6,7 @@
 
 #include "dataset.h"
 #include "forms.h"
+#include "sieve_gpu.h"
 #include "tables.h"
 
 #if NUM_PRIMES > 255
@@ -28,47 +29,10 @@
  * where b_p = base mod p of the block acts like a "phase". Rather than adding
  * b_p for every residue, shift_sieve_masks() rotates each row by b_p.  then
  * SIEVE_MASKS_SHIFTED[p][r mod p] is the right mask. A worker run scans one
- * block, so the rows are rotated once per run.
+ * block, so the rows are rotated once per run, and copied to the GPU, see
+ * sieve_gpu.cu.
  */
 static uint64_t SIEVE_MASKS_SHIFTED[NUM_SIEVE_PRIMES][MAX_PRIME];
-
-/**
- * @brief Sieve the candidates base + r + k WHEEL_SIZE of bits with the sieve
- *        primes.
- *
- * Bit k of bits stands for the candidate base + r + k WHEEL_SIZE, for k in
- * [0, 64), where base is the start of the block and r < WHEEL_SIZE a wheel
- * residue. Clears the bits of the candidates that have a type P witness at one
- * of the sieve primes, PRIMES[WHEEL_PRIMES ..], see SIEVE_MASKS in tables.h.
- * Only valid for candidates >= FAST_D_MIN. Kept here rather than in forms.c so
- * that it is inlined in the hot loop of scan_large(), with each PRIMES[i] a
- * compile-time constant.
- *
- * The candidates are beyond 64 bits, but the masks are looked up in
- * SIEVE_MASKS_SHIFTED by r mod p alone, so the loop only uses 64-bit
- * arithmetic.
- *
- * Each prime clears about half of the bits, so the word is usually 0 after a
- * few primes, but branching on it after every prime would be mispredicted
- * often: the primes are applied branch-free in groups of SIEVE_GROUP
- * instead, with one branch per group.
- *
- * @return The remaining bits.
- */
-#define SIEVE_GROUP 4
-static inline uint64_t sieve(uint64_t r, uint64_t bits)
-{
-#pragma GCC unroll 64
-    for (int j = 0; j < NUM_SIEVE_PRIMES; j += SIEVE_GROUP)
-    {
-#pragma GCC unroll 64
-        for (int i = j; i < j + SIEVE_GROUP && i < NUM_SIEVE_PRIMES; ++i)
-            bits &= SIEVE_MASKS_SHIFTED[i][r % PRIMES[WHEEL_PRIMES + i]];
-        if (!bits)
-            return 0;
-    }
-    return bits;
-}
 
 /**
  * @brief Rotate the sieve masks by the phase of the block that starts at base.
@@ -204,11 +168,8 @@ static void check_large(FILE *f, uint128_t d)
 /**
  * @brief Decide the candidates of the residue r of a block that survived the
  *        sieve, one per set bit of bits.
- *
- * Kept out of the hot loop of scan_large() (noinline), so that the 128-bit
- * start of the block is only computed here, for the rare survivors.
  */
-__attribute__((noinline)) static void check_survivors(FILE *f, uint64_t block, uint64_t r, uint64_t bits)
+static void check_survivors(FILE *f, uint64_t block, uint64_t r, uint64_t bits)
 {
     const uint128_t d = (uint128_t)block * BLOCK_SIZE + r;
     while (bits)
@@ -221,10 +182,6 @@ __attribute__((noinline)) static void check_survivors(FILE *f, uint64_t block, u
     }
 }
 
-#if NUM_WHEELS != 4
-#error "scan_large() expects 4 wheels"
-#endif
-
 #if BLOCK_PERIODS != 64
 #error "scan_large() sieves the periods of a block in a 64-bit word"
 #endif
@@ -234,12 +191,11 @@ __attribute__((noinline)) static void check_survivors(FILE *f, uint64_t block, u
  *
  * Only visits the d that the wheels cannot rule out (any other d has a type P
  * witness at 2 or at a wheel prime, or is type Cq, see make_tables.py). For
- * each residue r of the combined wheel, it sieves the 64 candidates
- * base + r + k WHEEL_SIZE of the block at once, see sieve(), and decides the
- * survivors with check_large(). The residues are visited in no particular
- * order: each tuple of wheel terms gives one, see tables.h. The partial sums
- * stay below WHEEL_SIZE, with 2 * WHEEL_SIZE < 2^64, and only the survivors
- * of the sieve are computed in 128 bits.
+ * each residue r of the combined wheel, the GPU sieves the 64 candidates
+ * base + r + k WHEEL_SIZE of the block at once, see sieve_gpu.cu, and the
+ * survivors are decided here with check_large(), in the order of the residues
+ * in the loops over the wheel terms (see tables.h). The GPU only sees the
+ * r < WHEEL_SIZE, and only the survivors are computed in 128 bits.
  *
  * In block 0, the d < FAST_D_MIN are left to scan_small(): since WHEEL_SIZE >
  * FAST_D_MIN, they are among the k = 0 candidates base + r = r.
@@ -250,31 +206,11 @@ static void scan_large(FILE *f, uint64_t block)
 {
     shift_sieve_masks((uint128_t)block * BLOCK_SIZE);
     const uint64_t r_low = (block == 0) ? FAST_D_MIN : 0;
-    for (int i0 = 0; i0 < NUM_WHEEL_TERMS_0; ++i0)
-    {
-        uint64_t s0 = WHEEL_TERMS_0[i0];
-        for (int i1 = 0; i1 < NUM_WHEEL_TERMS_1; ++i1)
-        {
-            uint64_t s1 = s0 + WHEEL_TERMS_1[i1];
-            if (s1 >= WHEEL_SIZE)
-                s1 -= WHEEL_SIZE;
-            for (int i2 = 0; i2 < NUM_WHEEL_TERMS_2; ++i2)
-            {
-                uint64_t s2 = s1 + WHEEL_TERMS_2[i2];
-                if (s2 >= WHEEL_SIZE)
-                    s2 -= WHEEL_SIZE;
-                for (int i3 = 0; i3 < NUM_WHEEL_TERMS_3; ++i3)
-                {
-                    uint64_t r = s2 + WHEEL_TERMS_3[i3];
-                    if (r >= WHEEL_SIZE)
-                        r -= WHEEL_SIZE;
-                    uint64_t bits = sieve(r, (r < r_low) ? ~UINT64_C(1) : ~UINT64_C(0));
-                    if (bits)
-                        check_survivors(f, block, r, bits);
-                }
-            }
-        }
-    }
+    size_t count;
+    Survivor *survivors = gpu_sieve_block(&SIEVE_MASKS_SHIFTED[0][0], r_low, &count);
+    for (size_t i = 0; i < count; ++i)
+        check_survivors(f, block, survivors[i].r, survivors[i].bits);
+    free(survivors);
 }
 
 int main(int argc, char *argv[])

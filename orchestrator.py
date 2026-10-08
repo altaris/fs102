@@ -1,4 +1,4 @@
-"""Run the C worker in parallel over blocks of discriminants.
+"""Run the worker in parallel over blocks of discriminants, one per GPU.
 
 The worker scans block N, the discriminant magnitudes in [N B, (N + 1) B - 1],
 where B = BLOCK_SIZE, 64 periods of its wheels, is read from the tables.h the
@@ -7,6 +7,7 @@ together, these files form the dataset.
 """
 
 import os
+import queue
 import re
 import subprocess
 import time
@@ -31,15 +32,29 @@ def read_block_size(tables_path: Path) -> int:
     return int(match.group(1))
 
 
+def available_gpus() -> list[str]:
+    """Return the indices of the GPUs of the machine, from nvidia-smi."""
+    lines = subprocess.run(
+        ["nvidia-smi", "--list-gpus"],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    return [str(i) for i, line in enumerate(lines) if line.strip()]
+
+
 def block_path(chunks_dir: Path, block: int) -> Path:
     """Return the dataset file of a block."""
     return chunks_dir / f"{block}.bin"
 
 
-def job(binary_path: str, block: int, output: Path) -> tuple[int, list[int]]:
-    """Invoke the worker binary on a block.
+def job(
+    binary_path: str, gpus: queue.Queue[str], block: int, output: Path
+) -> tuple[int, list[int]]:
+    """Invoke the worker binary on a block, on a free GPU.
 
-    The binary writes the dataset of the block as it goes, to a temporary
+    The binary runs on the GPU it takes from gpus, and gives back when it is
+    done. It writes the dataset of the block as it goes, to a temporary
     file that only replaces output once the binary succeeded, so an existing
     output is never partial. It also prints one FS discriminant per line, in
     hexadecimal, which are reported in decimal as they come.
@@ -49,22 +64,27 @@ def job(binary_path: str, block: int, output: Path) -> tuple[int, list[int]]:
     tmp_output = output.with_name(output.name + ".tmp")
     cmd = [binary_path, str(block), str(tmp_output)]
     fs_discriminants = []
-    with subprocess.Popen(  # noqa: S603
-        cmd, stdout=subprocess.PIPE, text=True
-    ) as worker:
-        assert worker.stdout is not None  # noqa: S101 (stdout=PIPE)
-        for line in worker.stdout:
-            d = int(line, 16)
-            fs_discriminants.append(d)
-            click.echo(f"FS discriminant found: {d}")
+    gpu = gpus.get()
+    try:
+        env = {**os.environ, "CUDA_VISIBLE_DEVICES": gpu}
+        with subprocess.Popen(  # noqa: S603
+            cmd, stdout=subprocess.PIPE, text=True, env=env
+        ) as worker:
+            assert worker.stdout is not None  # noqa: S101 (stdout=PIPE)
+            for line in worker.stdout:
+                d = int(line, 16)
+                fs_discriminants.append(d)
+                click.echo(f"FS discriminant found: {d}")
+    finally:
+        gpus.put(gpu)
     if worker.returncode != 0:
         click.echo(f"[ERROR] Worker failed on block {block}", err=True)
         raise subprocess.CalledProcessError(worker.returncode, cmd)
     tmp_output.replace(output)
-    return (block, fs_discriminants)
+    return block, fs_discriminants
 
 
-def load_blocks(path: Path) -> set[int]:
+def load_done_file(path: Path) -> set[int]:
     """Read the block indices in path.
 
     The file lists inclusive ranges of block indices, one "first last" per
@@ -80,7 +100,7 @@ def load_blocks(path: Path) -> set[int]:
     return blocks
 
 
-def save_blocks(path: Path, blocks: set[int]) -> None:
+def save_done_file(path: Path, blocks: set[int]) -> None:
     """Write block indices to path, as inclusive ranges.
 
     Each line is a maximal range "first last" of consecutive blocks, in
@@ -122,10 +142,10 @@ def save_fsds(path: Path, fsds: list[int]) -> None:
     ),
 )
 @click.option(
-    "--n-workers",
-    type=int,
-    default=-1,
-    help="Parallel workers (-1 for all CPU cores)",
+    "--gpus",
+    type=str,
+    default=None,
+    help="Comma-separated GPU indices, one worker each (default: all GPUs)",
 )
 @click.option(
     "--binary",
@@ -148,7 +168,7 @@ def save_fsds(path: Path, fsds: list[int]) -> None:
 def main(
     start_block: int,
     end_block: int | None,
-    n_workers: int,
+    gpus: str | None,
     binary: str,
     tables: Path,
     output_dir: Path,
@@ -168,10 +188,13 @@ def main(
     fsd_file = output_dir / "fsd.txt"
 
     blocks = range(start_block, end_block)
-    done = load_blocks(done_file)
+    done = load_done_file(done_file)
     todo = [n for n in blocks if n not in done]
 
-    n_workers = (os.cpu_count() or 1) if n_workers == -1 else n_workers
+    gpu_list = available_gpus() if gpus is None else gpus.split(",")
+    free_gpus: queue.Queue[str] = queue.Queue()
+    for gpu in gpu_list:
+        free_gpus.put(gpu)
 
     click.echo("==================================================")
     click.echo(f" Blocks       : [{start_block}, {end_block})")
@@ -180,7 +203,7 @@ def main(
         f"{end_block * block_size:,})"
     )
     click.echo(f" Block Size   : {block_size:,}")
-    click.echo(f" Worker Cores : {n_workers}")
+    click.echo(f" GPUs         : {', '.join(gpu_list)}")
     click.echo("==================================================\n")
 
     # The progress is over all the blocks, counting those done by previous
@@ -189,8 +212,15 @@ def main(
     n_done_before = n_total - len(todo)
     n_fsds = 0
 
-    jobs = (delayed(job)(binary, n, block_path(chunks_dir, n)) for n in todo)
-    executor = Parallel(n_jobs=n_workers, return_as="generator")
+    jobs = (
+        delayed(job)(binary, free_gpus, n, block_path(chunks_dir, n))
+        for n in todo
+    )
+    # Threads: each job only waits on its worker process, and they share the
+    # queue of free GPUs
+    executor = Parallel(
+        n_jobs=len(gpu_list), prefer="threads", return_as="generator"
+    )
     start_time = time.perf_counter()
     results = executor(jobs)
 
@@ -198,7 +228,7 @@ def main(
         n_fsds += len(fsds)
         save_fsds(fsd_file, fsds)
         done.add(block)
-        save_blocks(done_file, done)
+        save_done_file(done_file, done)
 
         elapsed = time.perf_counter() - start_time
         speed = n_done * block_size / elapsed
@@ -207,7 +237,7 @@ def main(
             f"\r[{(n_done_before + n_done) / n_total * 100:5.1f}%] "
             f"{n_done_before + n_done}/{n_total} blocks | "
             f"Speed: {speed / 1e12:6.2f} Td/s | "
-            f"ETA: {eta_sec / (3600 * 24):5.2f}d | "
+            f"ETA: {eta_sec / 3600:5.2f}h | "
             f"New FSDs: {n_fsds}",
             nl=False,
         )
