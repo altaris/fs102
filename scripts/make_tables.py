@@ -368,9 +368,7 @@ def header(primes: list[int], wheels: list[list[tuple[int, int]]]) -> str:
         reverse=True,
     )
     wheel_size, terms = wheel_terms(wheels)
-    # The worker adds a term to a partial sum < WHEEL_SIZE before reducing it,
-    # and steps through blocks of BLOCK periods
-    if 2 * wheel_size >= 2**64 or BLOCK * wheel_size >= 2**63:
+    if 2 * wheel_size >= 2**64 or BLOCK * wheel_size >= 2**64:
         msg = f"Wheel size {wheel_size} is too large for 64 bits"
         raise click.ClickException(msg)
     # In block 0, only the k = 0 candidates can be below FAST_D_MIN

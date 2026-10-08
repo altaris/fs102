@@ -16,14 +16,15 @@ void dataset_write_header(FILE *f, uint64_t wheel_size, uint64_t block, int num_
     write_uint(f, (uint64_t)num_primes, 1);
 }
 
-void dataset_write_record(FILE *f, uint64_t d, uint32_t a, uint32_t b)
+void dataset_write_record(FILE *f, uint128_t d, uint64_t a, uint64_t b)
 {
-    write_uint(f, d, 8);
-    write_uint(f, a, 4);
-    write_uint(f, b, 4);
+    write_uint(f, (uint64_t)d, 8); // low half first: little-endian
+    write_uint(f, (uint64_t)(d >> 64), 8);
+    write_uint(f, a, 8);
+    write_uint(f, b, 8);
 }
 
 void dataset_write_trailer(FILE *f)
 {
-    dataset_write_record(f, UINT64_MAX, UINT32_MAX, UINT32_MAX);
+    dataset_write_record(f, ~(uint128_t)0, UINT64_MAX, UINT64_MAX);
 }

@@ -15,9 +15,9 @@ from pathlib import Path
 import click
 from joblib import Parallel, delayed
 
-# The largest discriminant magnitude, D_MAX_LIMIT in forms.h: the worker only
-# takes the blocks that end at or below it
-D_MAX = 10**19
+# The largest supported discriminant magnitude, D_MAX_LIMIT in forms.h: the
+# worker only takes the blocks that end at or below it
+D_MAX = 10**33
 
 
 def read_block_size(tables_path: Path) -> int:
@@ -118,7 +118,7 @@ def save_fsds(path: Path, fsds: list[int]) -> None:
     default=None,
     help=(
         "End block, not inclusive (default: after the last block that ends at "
-        "or below 10^19)"
+        "or below 10^20)"
     ),
 )
 @click.option(
@@ -157,9 +157,9 @@ def main(
     block_size = read_block_size(tables)
     n_blocks_max = (D_MAX + 1) // block_size
     if end_block is None:
-        end_block = n_blocks_max
+        end_block = (10**20 + 1) // block_size
     if end_block > n_blocks_max:
-        msg = f"Blocks must end at or below 10^19, i.e. <= {n_blocks_max}"
+        msg = f"Blocks must end at or below 10^33, i.e. <= {n_blocks_max}"
         raise click.BadParameter(msg, param_hint="--end-block")
 
     chunks_dir = output_dir / "chunks"

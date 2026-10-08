@@ -4,8 +4,9 @@ A search for fully symmetric negative discriminants. A discriminant
 $\Delta = -D$ is _fully symmetric_ (FS) if every primitive positive binary
 quadratic form $ax^2 + bxy + cy^2$ of discriminant $\Delta$ has a mirror
 symmetry. The 101 known ones go up to $D = 7392$. This repository checks, with
-elementary arguments on reduced forms only, that there are no others up to
-$D = 10^{19}$, and keeps a checkable proof for every $D$.
+elementary arguments on reduced forms only, that there are no others up to a
+given bound, and keeps a checkable proof for every $D$. The discriminant
+magnitudes are 128-bit integers, and the code supports $D \leq 10^{33}$.
 
 ## Witnesses, type P, type C2, type C3 and type E
 
@@ -61,7 +62,7 @@ $\geq 252005 / 9 > 7392$.
 
 However, if $D'$ is FS, then $D$ could be FS too. This is why, whenever the
 worker finds an FS value $F$, it checks right away the values $9F$, and $4F$
-if $9$ does not divide $F$, that are $\geq 252005$ (and $\leq 10^{19}$), then
+if $9$ does not divide $F$, that are $\geq 252005$ (and $\leq 10^{33}$), then
 climbs the same way from each of them that happens to be FS. This reaches each
 $4^a 9^b F$ once, from its parent. Good to note that since
 $252005 / 9 > 7392$, this search never happens with the known 101 FSDs.
@@ -81,8 +82,11 @@ the block.
 | Part    | Size          | Content                                                                                             |
 | ------- | ------------- | --------------------------------------------------------------------------------------------------- |
 | header  | 17 bytes      | $W$ and $N$ (64 bits each), number of odd primes (8 bits) used to define type P; $2$ is always used |
-| records | 16 bytes each | $D$ (64 bits), $a$ and $b$ (32 bits each), in no particular order                                   |
-| trailer | 16 bytes      | 128 bits of just `1`'s                                                                              |
+| records | 32 bytes each | $D$ (128 bits), $a$ and $b$ (64 bits each), in no particular order                                  |
+| trailer | 32 bytes      | 256 bits of just `1`'s                                                                              |
+
+All integers are unsigned and little-endian; $D$ is written as its low 64 bits,
+then its high 64 bits.
 
 A type E $D$ is recorded as $(D, a, b)$. The witness is of course
 $a x^2 + b x y + c y^2$ where $c = (b^2 + D)/4a$. A fully symmetric $D$ is

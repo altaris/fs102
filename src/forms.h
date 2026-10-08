@@ -5,19 +5,23 @@
 #include <stdint.h>
 
 /**
- * Largest supported discriminant magnitude d. The exhaustive search computes
- * b^2 + d < 4d / 3, which fits in 64 bits for d < 1.38e19, and the worker's
- * wheel scan steps past its d_end by less than WHEEL_SIZE, which must not wrap
- * around.
+ * Discriminant magnitudes beyond 64 bits. A GCC/Clang extension, not C99.
  */
-#define D_MAX_LIMIT UINT64_C(10000000000000000000)
+typedef unsigned __int128 uint128_t;
 
 /**
- * A binary quadratic form ax^2 + bxy + cy^2.
+ * Largest supported discriminant magnitude d, 10^33, used for bounds checks.
+ */
+#define D_MAX_LIMIT ((uint128_t)UINT64_C(1000000000000000000) * UINT64_C(1000000000000000))
+
+/**
+ * A binary quadratic form ax^2 + bxy + cy^2, with a, b > 0. c can exceed 64
+ * bits when d does.
  */
 typedef struct
 {
-    int64_t a, b, c;
+    uint64_t a, b;
+    uint128_t c;
 } Form;
 
 /**
@@ -36,15 +40,16 @@ int forms_num_primes(void);
  * @param w Set to the witness, if any.
  * @return true iff d is type P.
  */
-bool has_type_p_witness(uint64_t d, Form *w);
+bool has_type_p_witness(uint128_t d, Form *w);
 
 /**
  * @brief Witness of a d without a type P witness, by exhaustive search.
  *
+ * @param d At most D_MAX_LIMIT.
  * @param w Set to the first witness found, if any.
  * @return true if a witness was found, i.e. d is not FS; false if d is
  *         proven FS.
  */
-bool has_type_e_witness(uint64_t d, Form *w);
+bool has_type_e_witness(uint128_t d, Form *w);
 
 #endif
