@@ -2,7 +2,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 
 #include "dataset.h"
 #include "forms.h"
@@ -41,8 +40,8 @@ static uint64_t SIEVE_MASKS_SHIFTED[NUM_SIEVE_PRIMES][MAX_PRIME];
  * residue. Clears the bits of the candidates that have a type P witness at one
  * of the sieve primes, PRIMES[WHEEL_PRIMES ..], see SIEVE_MASKS in tables.h.
  * Only valid for candidates >= FAST_D_MIN. Kept here rather than in forms.c so
- * that it is inlined in the hot loop of scan_large(), with each PRIMES[i] a
- * compile-time constant.
+ * that it is inlined in the hot loop of worker_scan_row(), with each PRIMES[i]
+ * a compile-time constant.
  *
  * The candidates are beyond 64 bits, but the masks are looked up in
  * SIEVE_MASKS_SHIFTED by r mod p alone, so the loop only uses 64-bit
@@ -205,8 +204,8 @@ static void check_large(FILE *f, uint128_t d)
  * @brief Decide the candidates of the residue r of a block that survived the
  *        sieve, one per set bit of bits.
  *
- * Kept out of the hot loop of scan_large() (noinline), so that the 128-bit
- * start of the block is only computed here, for the rare survivors.
+ * Kept out of the hot loop of worker_scan_row() (noinline), so that the
+ * 128-bit start of the block is only computed here, for the rare survivors.
  */
 __attribute__((noinline)) static void check_survivors(FILE *f, uint64_t block, uint64_t r, uint64_t bits)
 {
@@ -222,99 +221,120 @@ __attribute__((noinline)) static void check_survivors(FILE *f, uint64_t block, u
 }
 
 #if NUM_WHEELS != 4
-#error "scan_large() expects 4 wheels"
+#error "worker_scan_row() expects 4 wheels"
 #endif
 
 #if BLOCK_PERIODS != 64
-#error "scan_large() sieves the periods of a block in a 64-bit word"
+#error "worker_scan_row() sieves the periods of a block in a 64-bit word"
 #endif
 
 /**
- * @brief Scan the large d of the block [base, base + BLOCK_SIZE - 1].
+ * The block being scanned, and its dataset file, between worker_begin() and
+ * worker_end(): worker.py scans one block per process.
+ */
+static uint64_t BLOCK;
+static FILE *OUTPUT;
+
+/**
+ * @brief The last block that ends at or below D_MAX_LIMIT.
+ */
+uint64_t worker_max_block(void)
+{
+    return (uint64_t)((D_MAX_LIMIT + 1) / BLOCK_SIZE - 1);
+}
+
+/**
+ * @brief The size of the combined wheel of tables.h, for worker.py to check
+ *        that its tables.npz agrees.
+ */
+uint64_t worker_wheel_size(void)
+{
+    return WHEEL_SIZE;
+}
+
+/**
+ * @brief Start the scan of block N, which starts at base = N BLOCK_SIZE.
  *
- * Only visits the d that the wheels cannot rule out (any other d has a type P
- * witness at 2 or at a wheel prime, or is type Cq, see make_tables.py). For
- * each residue r of the combined wheel, it sieves the 64 candidates
+ * Opens the dataset file output, writes its header, rotates the sieve masks
+ * by the phase of the block, and in block 0, scans the d < FAST_D_MIN, see
+ * scan_small(). The large d are then scanned by worker_scan_row(), and the
+ * scan ends with worker_end().
+ *
+ * @return 0, or -1 if the block is out of range or output cannot be opened.
+ */
+int worker_begin(uint64_t block, const char *output)
+{
+    if (block > worker_max_block())
+    {
+        fprintf(stderr, "The block must be an integer in [0, %" PRIu64 "]\n", worker_max_block());
+        return -1;
+    }
+    OUTPUT = fopen(output, "wb");
+    if (OUTPUT == NULL)
+    {
+        perror(output);
+        return -1;
+    }
+    BLOCK = block;
+    dataset_write_header(OUTPUT, WHEEL_SIZE, block, NUM_PRIMES);
+    shift_sieve_masks((uint128_t)block * BLOCK_SIZE);
+    if (block == 0)
+        scan_small(OUTPUT, 3, FAST_D_MIN - 1);
+    return 0;
+}
+
+/**
+ * @brief Scan the large d of the row (i0, i1, i2) of the block.
+ *
+ * The residues of the combined wheel are the sums r = WHEEL_TERMS_0[i0] +
+ * WHEEL_TERMS_1[i1] + WHEEL_TERMS_2[i2] + WHEEL_TERMS_3[i3] mod WHEEL_SIZE,
+ * see tables.h, and a row is the NUM_WHEEL_TERMS_3 residues with the same
+ * (i0, i1, i2). Only visits the d that the wheels cannot rule out (any other d
+ * has a type P witness at 2 or at a wheel prime, or is type Cq, see
+ * make_tables.py). For each residue r of the row, it sieves the 64 candidates
  * base + r + k WHEEL_SIZE of the block at once, see sieve(), and decides the
- * survivors with check_large(). The residues are visited in no particular
- * order: each tuple of wheel terms gives one, see tables.h. The partial sums
- * stay below WHEEL_SIZE, with 2 * WHEEL_SIZE < 2^64, and only the survivors
- * of the sieve are computed in 128 bits.
+ * survivors with check_large(). The partial sums stay below WHEEL_SIZE, with
+ * 2 * WHEEL_SIZE < 2^64, and only the survivors of the sieve are computed in
+ * 128 bits.
+ *
+ * worker.py only calls it on the rows where the GPU sieve finds a survivor,
+ * in increasing order of (i0, i1, i2): a row without one writes nothing.
  *
  * In block 0, the d < FAST_D_MIN are left to scan_small(): since WHEEL_SIZE >
  * FAST_D_MIN, they are among the k = 0 candidates base + r = r.
- *
- * @param block The index N of the block, which starts at base = N BLOCK_SIZE.
  */
-static void scan_large(FILE *f, uint64_t block)
+void worker_scan_row(int i0, int i1, int i2)
 {
-    shift_sieve_masks((uint128_t)block * BLOCK_SIZE);
-    const uint64_t r_low = (block == 0) ? FAST_D_MIN : 0;
-    for (int i0 = 0; i0 < NUM_WHEEL_TERMS_0; ++i0)
+    const uint64_t r_low = (BLOCK == 0) ? FAST_D_MIN : 0;
+    uint64_t s = WHEEL_TERMS_0[i0] + WHEEL_TERMS_1[i1];
+    if (s >= WHEEL_SIZE)
+        s -= WHEEL_SIZE;
+    s += WHEEL_TERMS_2[i2];
+    if (s >= WHEEL_SIZE)
+        s -= WHEEL_SIZE;
+    for (int i3 = 0; i3 < NUM_WHEEL_TERMS_3; ++i3)
     {
-        uint64_t s0 = WHEEL_TERMS_0[i0];
-        for (int i1 = 0; i1 < NUM_WHEEL_TERMS_1; ++i1)
-        {
-            uint64_t s1 = s0 + WHEEL_TERMS_1[i1];
-            if (s1 >= WHEEL_SIZE)
-                s1 -= WHEEL_SIZE;
-            for (int i2 = 0; i2 < NUM_WHEEL_TERMS_2; ++i2)
-            {
-                uint64_t s2 = s1 + WHEEL_TERMS_2[i2];
-                if (s2 >= WHEEL_SIZE)
-                    s2 -= WHEEL_SIZE;
-                for (int i3 = 0; i3 < NUM_WHEEL_TERMS_3; ++i3)
-                {
-                    uint64_t r = s2 + WHEEL_TERMS_3[i3];
-                    if (r >= WHEEL_SIZE)
-                        r -= WHEEL_SIZE;
-                    uint64_t bits = sieve(r, (r < r_low) ? ~UINT64_C(1) : ~UINT64_C(0));
-                    if (bits)
-                        check_survivors(f, block, r, bits);
-                }
-            }
-        }
+        uint64_t r = s + WHEEL_TERMS_3[i3];
+        if (r >= WHEEL_SIZE)
+            r -= WHEEL_SIZE;
+        uint64_t bits = sieve(r, (r < r_low) ? ~UINT64_C(1) : ~UINT64_C(0));
+        if (bits)
+            check_survivors(OUTPUT, BLOCK, r, bits);
     }
 }
 
-int main(int argc, char *argv[])
+/**
+ * @brief End the scan of the block: write the trailer, and close the file.
+ *
+ * @return 0, or -1 on a write error.
+ */
+int worker_end(void)
 {
-    // The last block that ends at or below D_MAX_LIMIT
-    const uint64_t max_block = (uint64_t)((D_MAX_LIMIT + 1) / BLOCK_SIZE - 1);
-    if (argc != 3)
+    dataset_write_trailer(OUTPUT);
+    if (ferror(OUTPUT) || fclose(OUTPUT) != 0)
     {
-        fprintf(stderr, "Usage: %s <block> <output>\n", argv[0]);
-        fprintf(stderr, "  Scans block N, i.e. [N B, (N + 1) B - 1] with B = %" PRIu64 ", for N <= %" PRIu64 "\n",
-                BLOCK_SIZE, max_block);
-        return 1;
-    }
-
-    char *end;
-    uint64_t block = strtoull(argv[1], &end, 10);
-    if (*argv[1] == '\0' || *end != '\0' || block > max_block)
-    {
-        fprintf(stderr, "The block must be an integer in [0, %" PRIu64 "]\n", max_block);
-        return 1;
-    }
-
-    const char *output = argv[2];
-    FILE *f = fopen(output, "wb");
-    if (f == NULL)
-    {
-        perror(output);
-        return 1;
-    }
-
-    dataset_write_header(f, WHEEL_SIZE, block, NUM_PRIMES);
-    if (block == 0)
-        scan_small(f, 3, FAST_D_MIN - 1);
-    scan_large(f, block);
-    dataset_write_trailer(f);
-
-    if (ferror(f) || fclose(f) != 0)
-    {
-        perror(output);
-        return 1;
+        perror("worker_end");
+        return -1;
     }
     return 0;
 }

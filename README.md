@@ -70,7 +70,10 @@ $252005 / 9 > 7392$, this search never happens with the known 101 FSDs.
 ### Checking a type E witness
 
 Type E discriminants, along with a witness, are stored in a database that
-`orchestrator.py` and `worker.c` generate.
+`orchestrator.py` and the worker generate. The worker sieves on the GPU, in
+`worker.py`, and decides each $D$ on the CPU, in `worker.c`: the GPU sieve only
+skips the rows of residues without a survivor, so the database is the same as
+if the CPU had scanned everything.
 
 `orchestrator.py` runs the worker over blocks of discriminant
 magnitude $D$: with $W$ the size of the wheel of the worker, block $N$ is
@@ -96,3 +99,11 @@ its witness is recomputed as above, and neither has a type C2 or C3 $D$, unless 
 worker checked it when climbing a chain, in which case it is recorded with its
 witness. The fully symmetric
 discriminants are also stored in `results/fsd.txt`.
+
+## Running
+
+The worker needs an NVIDIA GPU, [uv](https://docs.astral.sh/uv/) and clang:
+uv installs JAX with its own CUDA libraries, so only the NVIDIA driver is
+needed. `make` builds the C half of the worker and its tables in `out/`, then
+`uv run orchestrator.py` scans the blocks up to $10^{20}$ (see `--help`), one
+worker per GPU, into `results/`.

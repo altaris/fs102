@@ -1,10 +1,15 @@
-"""Generate tables.h, the precomputed constant tables used by the C worker."""
+"""Generate the precomputed constant tables of the worker.
+
+They come in two files, generated together so that they always agree:
+tables.h for the C side, and tables.npz for the GPU sieve of worker.py.
+"""
 
 from collections.abc import Iterable
 from math import prod
 from pathlib import Path
 
 import click
+import numpy as np
 
 # The odd primes of the type P checks, in increasing order
 ODD_PRIMES: list[int] = [
@@ -329,7 +334,11 @@ def c_array(values: Iterable[object]) -> str:
     return ", ".join(map(str, values))
 
 
-def header(primes: list[int], wheels: list[list[tuple[int, int]]]) -> str:
+def header(
+    primes: list[int],
+    wheels: list[list[tuple[int, int]]],
+    tables: dict[str, np.ndarray],
+) -> str:
     """Return the contents of tables.h.
 
     Args:
@@ -338,6 +347,8 @@ def header(primes: list[int], wheels: list[list[tuple[int, int]]]) -> str:
             Their odd primes must be the smallest ones of primes, since the
             worker checks the others, PRIMES[WHEEL_PRIMES ..], one d at a
             time.
+        tables: The tables of primes and wheels, see npz_tables(): tables.h
+            holds them too, with the tables of the C half only.
 
     Returns:
         The C header, see the comments in it.
@@ -368,7 +379,8 @@ def header(primes: list[int], wheels: list[list[tuple[int, int]]]) -> str:
         [4] + [p * p for p, e in factors if p != 2 and e == 2],
         reverse=True,
     )
-    wheel_size, terms = wheel_terms(wheels)
+    wheel_size = int(tables["wheel_size"])
+    terms = [tables[f"wheel_terms_{i}"].tolist() for i in range(len(wheels))]
     if 2 * wheel_size >= 2**64 or BLOCK * wheel_size >= 2**64:
         msg = f"Wheel size {wheel_size} is too large for 64 bits"
         raise click.ClickException(msg)
@@ -392,13 +404,10 @@ def header(primes: list[int], wheels: list[list[tuple[int, int]]]) -> str:
 
     # One row per sieve prime (the primes after the wheel primes), padded up to
     # MAX_PRIME with empty masks
-    sieve_rows = []
-    for p in primes[n_wheel_primes:]:
-        masks = sieve_masks(p, wheel_size)
-        padded = masks + [0] * (max_prime - len(masks))
-        sieve_rows.append(
-            "{" + c_array(f"UINT64_C(0x{m:016x})" for m in padded) + "}"
-        )
+    sieve_rows = [
+        "{" + c_array(f"UINT64_C(0x{int(m):016x})" for m in row) + "}"
+        for row in tables["sieve_masks"]
+    ]
     sieve_body = c_array(sieve_rows)
 
     climb_body = c_array(climb_squares)
@@ -494,6 +503,44 @@ static const uint64_t CLIMB_SQUARES[NUM_CLIMB_SQUARES] = {{{climb_body}}};
 """
 
 
+def npz_tables(
+    primes: list[int], wheels: list[list[tuple[int, int]]]
+) -> dict[str, np.ndarray]:
+    """Return the tables of the GPU sieve of worker.py, for tables.npz.
+
+    tables.h holds them too, see header(), which also validates the
+    arguments.
+
+    Args:
+        primes: The odd primes of the type P checks, in increasing order.
+        wheels: The wheels, from outermost to innermost, as in wheel_terms().
+
+    Returns:
+        The arrays, by name:
+
+        - wheel_size: WHEEL_SIZE;
+        - wheel_terms_i: WHEEL_TERMS_i, for each wheel i;
+        - sieve_primes: the sieve primes, PRIMES[WHEEL_PRIMES ..];
+        - sieve_masks: SIEVE_MASKS, one row per sieve prime, padded up to
+          MAX_PRIME with empty masks.
+
+    """
+    wheel_size, terms = wheel_terms(wheels)
+    n_wheel_primes = sum(len(w) for w in wheels) - 1  # the odd ones
+    sieve_primes = primes[n_wheel_primes:]
+    masks = np.zeros((len(sieve_primes), max(primes)), dtype=np.uint64)
+    for j, p in enumerate(sieve_primes):
+        masks[j, :p] = sieve_masks(p, wheel_size)
+    tables = {
+        "wheel_size": np.uint64(wheel_size),
+        "sieve_primes": np.array(sieve_primes, dtype=np.int64),
+        "sieve_masks": masks,
+    }
+    for i, ts in enumerate(terms):
+        tables[f"wheel_terms_{i}"] = np.array(ts, dtype=np.uint64)
+    return tables
+
+
 @click.command()
 @click.option(
     "--output",
@@ -501,9 +548,17 @@ static const uint64_t CLIMB_SQUARES[NUM_CLIMB_SQUARES] = {{{climb_body}}};
     default="tables.h",
     help="Generated header (default: tables.h)",
 )
-def main(output: Path) -> None:
+@click.option(
+    "--npz",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default="tables.npz",
+    help="Generated tables of the GPU sieve (default: tables.npz)",
+)
+def main(output: Path, npz: Path) -> None:
     """Generate the tables for ODD_PRIMES."""
-    output.write_text(header(ODD_PRIMES, WHEELS))
+    tables = npz_tables(ODD_PRIMES, WHEELS)
+    output.write_text(header(ODD_PRIMES, WHEELS, tables))
+    np.savez(npz, **tables)
 
 
 if __name__ == "__main__":
