@@ -48,7 +48,7 @@ int main(int argc, char *argv[])
 {
     if (argc != 2)
     {
-        fprintf(stderr, "Usage: %s <chunk.bin>\n", argv[0]);
+        fprintf(stderr, "Usage: %s <block.bin>\n", argv[0]);
         return 1;
     }
     FILE *f = fopen(argv[1], "rb");
@@ -59,8 +59,8 @@ int main(int argc, char *argv[])
     }
 
     uint64_t wheel_size, block;
-    int num_primes;
-    if (!dataset_read_header(f, &wheel_size, &block, &num_primes))
+    int n_primes;
+    if (!dataset_read_header(f, &wheel_size, &block, &n_primes))
     {
         fprintf(stderr, "%s: no header\n", argv[1]);
         return 1;
@@ -69,7 +69,7 @@ int main(int argc, char *argv[])
     // A block is 64 periods of the wheel
     const uint128_t block_size = (uint128_t)64 * wheel_size;
     printf("Wheel size  : %" PRIu64 "\n", wheel_size);
-    printf("Odd primes  : %d\n", num_primes);
+    printf("Odd primes  : %d\n", n_primes);
     printf("Block size  : ");
     print_uint128(block_size);
     printf("\n");
@@ -81,20 +81,20 @@ int main(int argc, char *argv[])
     print_uint128((block + 1) * block_size - 1);
     printf("\n\n");
 
-    uint64_t num_records = 0;
+    uint64_t n_records = 0;
     uint128_t d;
     uint64_t a, b;
     while (dataset_read_record(f, &d, &a, &b))
     {
-        // Backwards compatibility: some chunk files have a all-1's trailer at
+        // Backwards compatibility: some block files have a all-1's trailer at
         // the end of the file
         if (d == ~(uint128_t)0 && a == UINT64_MAX && b == UINT64_MAX)
             break;
         print_record(d, a, b);
-        ++num_records;
+        ++n_records;
     }
     fclose(f);
 
-    printf("\nNumber of records: %" PRIu64 "\n", num_records);
+    printf("\nNumber of records: %" PRIu64 "\n", n_records);
     return 0;
 }

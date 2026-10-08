@@ -3,7 +3,7 @@
 The worker scans block N, the discriminant magnitudes in [N B, (N + 1) B - 1],
 where B = BLOCK_SIZE, 64 periods of its wheels, is read from tables.npz,
 generated with the tables.h the worker is compiled with. Each block gets its
-own dataset file in chunks/, see block_path(): together, these files form the
+own dataset file in blocks/, see block_path(): together, these files form the
 dataset.
 """
 
@@ -63,15 +63,15 @@ def available_gpus() -> list[str]:
     return [str(i) for i, line in enumerate(lines) if line.strip()]
 
 
-def block_path(chunks_dir: Path, block: int) -> Path:
+def block_path(blocks_dir: Path, block: int) -> Path:
     """Return the dataset file of a block.
 
     Its name is the index of the block, padded to BLOCK_DIGITS digits. It sits
     in nested directories named after the digits before the last 3, 3 at a
     time from the right, so that a directory holds at most 1000 entries:
 
-    >>> block_path(Path("chunks"), 1234567)
-    PosixPath('chunks/000/001/234/000001234567.bin')
+    >>> block_path(Path("blocks"), 1234567)
+    PosixPath('blocks/000/001/234/000001234567.bin')
     """
     name = f"{block:0{BLOCK_DIGITS}d}"
     directories = []
@@ -79,7 +79,7 @@ def block_path(chunks_dir: Path, block: int) -> Path:
     while prefix:
         directories.insert(0, prefix[-3:])
         prefix = prefix[:-3]
-    return chunks_dir.joinpath(*directories, f"{name}.bin")
+    return blocks_dir.joinpath(*directories, f"{name}.bin")
 
 
 def job(
@@ -154,10 +154,10 @@ def save_done_file(path: Path, blocks: set[int]) -> None:
     tmp_path.replace(path)
 
 
-def save_fsds(path: Path, fsds: list[int]) -> None:
+def save_fs_discriminants(path: Path, fs_discriminants: list[int]) -> None:
     """Append FS discriminants to path, one per line."""
     with path.open("a") as f:
-        f.writelines(f"{d}\n" for d in fsds)
+        f.writelines(f"{d}\n" for d in fs_discriminants)
 
 
 def resolve_end_block(
@@ -247,8 +247,8 @@ def main(
     block_size = read_block_size(tables)
     end_block = resolve_end_block(end_block, end, block_size)
 
-    chunks_dir = output_dir / "chunks"
-    chunks_dir.mkdir(parents=True, exist_ok=True)
+    blocks_dir = output_dir / "blocks"
+    blocks_dir.mkdir(parents=True, exist_ok=True)
     done_file = output_dir / "done.txt"
     fsd_file = output_dir / "fsd.txt"
 
@@ -275,10 +275,10 @@ def main(
     # runs, while the speed and the ETA only count this run
     n_total = len(blocks)
     n_done_before = n_total - len(todo)
-    n_fsds = 0
+    n_fs_discriminants = 0
 
     jobs = (
-        delayed(job)(binary, free_gpus, n, block_path(chunks_dir, n))
+        delayed(job)(binary, free_gpus, n, block_path(blocks_dir, n))
         for n in todo
     )
     # Threads: each job only waits on its worker process, and they share the
@@ -289,9 +289,9 @@ def main(
     start_time = time.perf_counter()
     results = executor(jobs)
 
-    for n_done, (block, fsds) in enumerate(results, start=1):
-        n_fsds += len(fsds)
-        save_fsds(fsd_file, fsds)
+    for n_done, (block, fs_discriminants) in enumerate(results, start=1):
+        n_fs_discriminants += len(fs_discriminants)
+        save_fs_discriminants(fsd_file, fs_discriminants)
         done.add(block)
         save_done_file(done_file, done)
 
@@ -303,13 +303,13 @@ def main(
             f"{n_done_before + n_done}/{n_total} blocks | "
             f"Speed: {speed / 1e12:6.2f} Td/s | "
             f"ETA: {eta_sec / 3600:5.2f}h | "
-            f"New FSDs: {n_fsds}",
+            f"New FSDs: {n_fs_discriminants}",
             nl=False,
         )
 
     elapsed = time.perf_counter() - start_time
     click.echo(f"\n\nDone in {elapsed / 3600:.2f} hours.")
-    click.echo(f"Dataset chunks saved to: {chunks_dir.resolve()}")
+    click.echo(f"Block files saved to: {blocks_dir.resolve()}")
     click.echo(f"FS discriminants saved to: {fsd_file.resolve()}")
 
 

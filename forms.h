@@ -25,10 +25,10 @@ typedef struct
 } Form;
 
 /**
- * @brief Number of primes in P, i.e. NUM_PRIMES of the tables this was built
+ * @brief Number of primes in P, i.e. N_PRIMES of the tables this was built
  *        with.
  */
-int forms_num_primes(void);
+int forms_n_primes(void);
 
 /**
  * @brief Type P witness of d, at 2 or else at the first prime of PRIMES that

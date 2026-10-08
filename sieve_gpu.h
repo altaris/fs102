@@ -30,7 +30,7 @@ extern "C"
     /**
      * @brief Sieve all the wheel residues of a block on the GPU.
      *
-     * @param masks SIEVE_MASKS_SHIFTED of the block: NUM_SIEVE_PRIMES rows of
+     * @param masks SIEVE_MASKS_SHIFTED of the block: N_SIEVE_PRIMES rows of
      *        MAX_PRIME masks.
      * @param r_low The bit 0 of the residues r < r_low is cleared (block 0
      *        leaves the small d to scan_small()).

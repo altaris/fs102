@@ -5,7 +5,7 @@
 
 #include "tables.h"
 
-#if NUM_WHEELS != 4
+#if N_WHEELS != 4
 #error "sieve_kernel() expects 4 wheels"
 #endif
 
@@ -34,8 +34,8 @@
     } while (0)
 
 // The sieve primes p, and WHEEL_SIZE mod p
-__constant__ int SIEVE_PRIMES[NUM_SIEVE_PRIMES];
-__constant__ int WHEEL_SIZE_MOD[NUM_SIEVE_PRIMES];
+__constant__ int SIEVE_PRIMES[N_SIEVE_PRIMES];
+__constant__ int WHEEL_SIZE_MOD[N_SIEVE_PRIMES];
 
 /**
  * @brief Sieve the wheel residues of a block.
@@ -58,18 +58,18 @@ __constant__ int WHEEL_SIZE_MOD[NUM_SIEVE_PRIMES];
  * table): r = s + t3, minus WHEEL_SIZE if s + t3 >= WHEEL_SIZE, so
  * r mod p = s mod p + t3 mod p, minus WHEEL_SIZE mod p in that case, mod p.
  *
- * @param terms_mod WHEEL_TERMS_3[i3] mod p, at [i * NUM_WHEEL_TERMS_3 + i3]
+ * @param terms_3_mod WHEEL_TERMS_3[i3] mod p, at [i * N_WHEEL_TERMS_3 + i3]
  *        for the i-th sieve prime p.
  */
 __global__ void sieve_kernel(const uint64_t *terms_0, const uint64_t *terms_1, const uint64_t *terms_2,
-                             const uint64_t *terms_3, const uint8_t *terms_mod, const uint64_t *masks, uint64_t r_low,
+                             const uint64_t *terms_3, const uint8_t *terms_3_mod, const uint64_t *masks, uint64_t r_low,
                              Survivor *survivors, unsigned long long *count)
 {
     // The row (i0, i1, i2), from the index of the thread block
     const uint64_t row = blockIdx.x;
-    const int i2 = (int)(row % NUM_WHEEL_TERMS_2);
-    const int i1 = (int)(row / NUM_WHEEL_TERMS_2 % NUM_WHEEL_TERMS_1);
-    const int i0 = (int)(row / NUM_WHEEL_TERMS_2 / NUM_WHEEL_TERMS_1);
+    const int i2 = (int)(row % N_WHEEL_TERMS_2);
+    const int i1 = (int)(row / N_WHEEL_TERMS_2 % N_WHEEL_TERMS_1);
+    const int i0 = (int)(row / N_WHEEL_TERMS_2 / N_WHEEL_TERMS_1);
     uint64_t s = terms_0[i0] + terms_1[i1];
     if (s >= WHEEL_SIZE)
         s -= WHEEL_SIZE;
@@ -78,12 +78,12 @@ __global__ void sieve_kernel(const uint64_t *terms_0, const uint64_t *terms_1, c
         s -= WHEEL_SIZE;
 
     // s mod p for each sieve prime p, shared by the threads of the row
-    __shared__ int s_mod[NUM_SIEVE_PRIMES];
-    for (int i = threadIdx.x; i < NUM_SIEVE_PRIMES; i += blockDim.x)
+    __shared__ int s_mod[N_SIEVE_PRIMES];
+    for (int i = threadIdx.x; i < N_SIEVE_PRIMES; i += blockDim.x)
         s_mod[i] = (int)(s % SIEVE_PRIMES[i]);
     __syncthreads();
 
-    for (int i3 = threadIdx.x; i3 < NUM_WHEEL_TERMS_3; i3 += blockDim.x)
+    for (int i3 = threadIdx.x; i3 < N_WHEEL_TERMS_3; i3 += blockDim.x)
     {
         uint64_t r = s + terms_3[i3];
         const bool wrapped = r >= WHEEL_SIZE;
@@ -91,13 +91,13 @@ __global__ void sieve_kernel(const uint64_t *terms_0, const uint64_t *terms_1, c
             r -= WHEEL_SIZE;
 
         uint64_t bits = (r < r_low) ? ~1ULL : ~0ULL;
-        for (int j = 0; j < NUM_SIEVE_PRIMES; j += SIEVE_GROUP)
+        for (int j = 0; j < N_SIEVE_PRIMES; j += SIEVE_GROUP)
         {
 #pragma unroll
-            for (int i = j; i < j + SIEVE_GROUP && i < NUM_SIEVE_PRIMES; ++i)
+            for (int i = j; i < j + SIEVE_GROUP && i < N_SIEVE_PRIMES; ++i)
             {
                 // r mod p, from -p < m < 2p
-                int m = s_mod[i] + terms_mod[i * NUM_WHEEL_TERMS_3 + i3] - (wrapped ? WHEEL_SIZE_MOD[i] : 0);
+                int m = s_mod[i] + terms_3_mod[i * N_WHEEL_TERMS_3 + i3] - (wrapped ? WHEEL_SIZE_MOD[i] : 0);
                 if (m < 0)
                     m += SIEVE_PRIMES[i];
                 else if (m >= SIEVE_PRIMES[i])
@@ -112,7 +112,7 @@ __global__ void sieve_kernel(const uint64_t *terms_0, const uint64_t *terms_1, c
         {
             const unsigned long long k = atomicAdd(count, 1ULL);
             if (k < MAX_SURVIVORS)
-                survivors[k] = {row * NUM_WHEEL_TERMS_3 + i3, r, bits};
+                survivors[k] = {row * N_WHEEL_TERMS_3 + i3, r, bits};
         }
     }
 }
@@ -137,25 +137,25 @@ static int compare_order(const void *a, const void *b)
 extern "C" Survivor *gpu_sieve_block(const uint64_t *masks, uint64_t r_low, size_t *count)
 {
     // The constants of the sieve primes
-    int primes[NUM_SIEVE_PRIMES], wheel_size_mod[NUM_SIEVE_PRIMES];
-    static uint8_t terms_mod[NUM_SIEVE_PRIMES][NUM_WHEEL_TERMS_3];
-    for (int i = 0; i < NUM_SIEVE_PRIMES; ++i)
+    int primes[N_SIEVE_PRIMES], wheel_size_mod[N_SIEVE_PRIMES];
+    static uint8_t terms_3_mod[N_SIEVE_PRIMES][N_WHEEL_TERMS_3];
+    for (int i = 0; i < N_SIEVE_PRIMES; ++i)
     {
-        primes[i] = PRIMES[WHEEL_PRIMES + i];
+        primes[i] = PRIMES[N_WHEEL_PRIMES + i];
         wheel_size_mod[i] = (int)(WHEEL_SIZE % primes[i]);
-        for (int i3 = 0; i3 < NUM_WHEEL_TERMS_3; ++i3)
-            terms_mod[i][i3] = (uint8_t)(WHEEL_TERMS_3[i3] % primes[i]);
+        for (int i3 = 0; i3 < N_WHEEL_TERMS_3; ++i3)
+            terms_3_mod[i][i3] = (uint8_t)(WHEEL_TERMS_3[i3] % primes[i]);
     }
     CHECK(cudaMemcpyToSymbol(SIEVE_PRIMES, primes, sizeof primes));
     CHECK(cudaMemcpyToSymbol(WHEEL_SIZE_MOD, wheel_size_mod, sizeof wheel_size_mod));
 
     // The tables, and room for the survivors and their count
-    uint64_t *gpu_terms_0 = to_gpu(WHEEL_TERMS_0, NUM_WHEEL_TERMS_0);
-    uint64_t *gpu_terms_1 = to_gpu(WHEEL_TERMS_1, NUM_WHEEL_TERMS_1);
-    uint64_t *gpu_terms_2 = to_gpu(WHEEL_TERMS_2, NUM_WHEEL_TERMS_2);
-    uint64_t *gpu_terms_3 = to_gpu(WHEEL_TERMS_3, NUM_WHEEL_TERMS_3);
-    uint8_t *gpu_terms_mod = to_gpu(&terms_mod[0][0], NUM_SIEVE_PRIMES * NUM_WHEEL_TERMS_3);
-    uint64_t *gpu_masks = to_gpu(masks, NUM_SIEVE_PRIMES * MAX_PRIME);
+    uint64_t *gpu_terms_0 = to_gpu(WHEEL_TERMS_0, N_WHEEL_TERMS_0);
+    uint64_t *gpu_terms_1 = to_gpu(WHEEL_TERMS_1, N_WHEEL_TERMS_1);
+    uint64_t *gpu_terms_2 = to_gpu(WHEEL_TERMS_2, N_WHEEL_TERMS_2);
+    uint64_t *gpu_terms_3 = to_gpu(WHEEL_TERMS_3, N_WHEEL_TERMS_3);
+    uint8_t *gpu_terms_3_mod = to_gpu(&terms_3_mod[0][0], N_SIEVE_PRIMES * N_WHEEL_TERMS_3);
+    uint64_t *gpu_masks = to_gpu(masks, N_SIEVE_PRIMES * MAX_PRIME);
     Survivor *gpu_survivors;
     CHECK(cudaMalloc(&gpu_survivors, MAX_SURVIVORS * sizeof(Survivor)));
     unsigned long long *gpu_count;
@@ -163,9 +163,9 @@ extern "C" Survivor *gpu_sieve_block(const uint64_t *masks, uint64_t r_low, size
     CHECK(cudaMemset(gpu_count, 0, sizeof(unsigned long long)));
 
     // One GPU thread block per row
-    const unsigned int rows = NUM_WHEEL_TERMS_0 * NUM_WHEEL_TERMS_1 * NUM_WHEEL_TERMS_2;
-    sieve_kernel<<<rows, THREADS>>>(gpu_terms_0, gpu_terms_1, gpu_terms_2, gpu_terms_3, gpu_terms_mod, gpu_masks, r_low,
-                                    gpu_survivors, gpu_count);
+    const unsigned int rows = N_WHEEL_TERMS_0 * N_WHEEL_TERMS_1 * N_WHEEL_TERMS_2;
+    sieve_kernel<<<rows, THREADS>>>(gpu_terms_0, gpu_terms_1, gpu_terms_2, gpu_terms_3, gpu_terms_3_mod, gpu_masks,
+                                    r_low, gpu_survivors, gpu_count);
     CHECK(cudaGetLastError());
     CHECK(cudaDeviceSynchronize());
 
@@ -189,7 +189,7 @@ extern "C" Survivor *gpu_sieve_block(const uint64_t *masks, uint64_t r_low, size
     cudaFree(gpu_terms_1);
     cudaFree(gpu_terms_2);
     cudaFree(gpu_terms_3);
-    cudaFree(gpu_terms_mod);
+    cudaFree(gpu_terms_3_mod);
     cudaFree(gpu_masks);
     cudaFree(gpu_survivors);
     cudaFree(gpu_count);

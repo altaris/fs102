@@ -9,8 +9,8 @@
 #include "sieve_gpu.h"
 #include "tables.h"
 
-#if NUM_PRIMES > 255
-#error "NUM_PRIMES is stored in 8 bits in the dataset header"
+#if N_PRIMES > 255
+#error "N_PRIMES is stored in 8 bits in the dataset header"
 #endif
 
 /**
@@ -32,20 +32,20 @@
  * block, so the rows are rotated once per run, and copied to the GPU, see
  * sieve_gpu.cu.
  */
-static uint64_t SIEVE_MASKS_SHIFTED[NUM_SIEVE_PRIMES][MAX_PRIME];
+static uint64_t SIEVE_MASKS_SHIFTED[N_SIEVE_PRIMES][MAX_PRIME];
 
 /**
  * @brief Rotate the sieve masks by the phase of the block that starts at base.
  *
  * Sets SIEVE_MASKS_SHIFTED[i][x] to SIEVE_MASKS[i][(x + b_p) mod p], with
- * b_p = base mod p, for each sieve prime p = PRIMES[WHEEL_PRIMES + i] and x in
+ * b_p = base mod p, for each sieve prime p = PRIMES[N_WHEEL_PRIMES + i] and x in
  * [0, p), see SIEVE_MASKS_SHIFTED.
  */
 static void shift_sieve_masks(uint128_t base)
 {
-    for (int i = 0; i < NUM_SIEVE_PRIMES; ++i)
+    for (int i = 0; i < N_SIEVE_PRIMES; ++i)
     {
-        const uint64_t p = PRIMES[WHEEL_PRIMES + i];
+        const uint64_t p = PRIMES[N_WHEEL_PRIMES + i];
         const uint64_t b_p = (uint64_t)(base % p); // the phase
         for (uint64_t x = 0; x < p; ++x)
             SIEVE_MASKS_SHIFTED[i][x] = SIEVE_MASKS[i][(x + b_p) % p];
@@ -118,7 +118,7 @@ static bool check_constructively(FILE *f, uint128_t d)
  */
 static void climb_chains(FILE *f, uint128_t d)
 {
-    for (int i = 0; i < NUM_CLIMB_SQUARES; ++i)
+    for (int i = 0; i < N_CLIMB_SQUARES; ++i)
     {
         if (i > 0 && d % CLIMB_SQUARES[i - 1] == 0)
             return; // so are the next ones: q^2 d comes from q^2 d / q'^2
@@ -182,7 +182,7 @@ static void check_survivors(FILE *f, uint64_t block, uint64_t r, uint64_t bits)
     }
 }
 
-#if BLOCK_PERIODS != 64
+#if BLOCK_N_PERIODS != 64
 #error "scan_large() sieves the periods of a block in a 64-bit word"
 #endif
 
@@ -241,7 +241,7 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    dataset_write_header(f, WHEEL_SIZE, block, NUM_PRIMES);
+    dataset_write_header(f, WHEEL_SIZE, block, N_PRIMES);
     if (block == 0)
         scan_small(f, 3, FAST_D_MIN - 1);
     scan_large(f, block);

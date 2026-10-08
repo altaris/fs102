@@ -24,7 +24,7 @@
 
 #include "forms.h"
 
-void dataset_write_header(FILE *f, uint64_t wheel_size, uint64_t block, int num_primes);
+void dataset_write_header(FILE *f, uint64_t wheel_size, uint64_t block, int n_primes);
 void dataset_write_record(FILE *f, uint128_t d, uint64_t a, uint64_t b);
 void dataset_write_trailer(FILE *f);
 
@@ -33,7 +33,7 @@ void dataset_write_trailer(FILE *f);
  *
  * @return true, or false if the file ends before.
  */
-bool dataset_read_header(FILE *f, uint64_t *wheel_size, uint64_t *block, int *num_primes);
+bool dataset_read_header(FILE *f, uint64_t *wheel_size, uint64_t *block, int *n_primes);
 
 /**
  * @brief Read a record, as written by dataset_write_record(): the trailer

@@ -73,9 +73,9 @@ ODD_PRIMES: list[int] = [
 # also rules out the type Cp values, d = 0 mod p^2, which the worker recovers
 # by climbing. Their moduli multiply to the size of the combined wheel, and the
 # innermost list (here 19 * 23 * 29 * 31, 28800 residues, about 230 kB) is
-# meant to stay in L2 cache. The worker sieves BLOCK = 64 periods of the
-# combined wheel at once, see sieve_masks(), so the wheel size sets the
-# granularity of the chunks of the orchestrator.
+# meant to stay in L2 cache. The worker sieves BLOCK_N_PERIODS = 64 periods of
+# the combined wheel at once, see sieve_masks(), so the wheel size sets the
+# granularity of the blocks of the orchestrator.
 WHEELS = [
     [(37, 1), (41, 1), (43, 1)],
     [(2, 4), (3, 2), (7, 1), (11, 1)],
@@ -85,7 +85,7 @@ WHEELS = [
 
 # The number of wheel periods the worker sieves at once, one per bit of a
 # 64-bit word
-BLOCK = 64
+BLOCK_N_PERIODS = 64
 
 
 def nonzero_squares(modulus: int) -> set[int]:
@@ -265,20 +265,21 @@ def wheel_terms(
 def sieve_masks(p: int, wheel_size: int) -> list[int]:
     """Return the masks of the sieve at the odd prime p.
 
-    The worker sieves the candidates d + k W at once, for k in [0, BLOCK),
-    with W = wheel_size and d a residue of the combined wheel: bit k of a word
-    stands for d + k W. Whether p rules out d + k W, i.e. whether -(d + k W)
-    is a nonzero square mod p, only depends on i = d mod p and k, so it is
-    tabulated as one mask per i: ANDing the word with the mask of d mod p
-    clears the bits of the candidates that p rules out.
+    The worker sieves the candidates d + k W at once, for k in
+    [0, BLOCK_N_PERIODS), with W = wheel_size and d a residue of the combined
+    wheel: bit k of a word stands for d + k W. Whether p rules out d + k W,
+    i.e. whether -(d + k W) is a nonzero square mod p, only depends on
+    i = d mod p and k, so it is tabulated as one mask per i: ANDing the word
+    with the mask of d mod p clears the bits of the candidates that p rules
+    out.
 
     Args:
         p: An odd prime, not dividing wheel_size.
         wheel_size: The size W of the combined wheel.
 
     Returns:
-        The BLOCK-bit masks, for i in [0, p): bit k of the i-th one is set iff
-        -(i + k W) is not a nonzero square mod p.
+        The BLOCK_N_PERIODS-bit masks, for i in [0, p): bit k of the i-th one
+        is set iff -(i + k W) is not a nonzero square mod p.
 
     Examples:
         Mod 5, -1 = 4 and -4 = 1 are the nonzero squares, so 5 rules out the
@@ -294,7 +295,7 @@ def sieve_masks(p: int, wheel_size: int) -> list[int]:
     return [
         sum(
             1 << k
-            for k in range(BLOCK)
+            for k in range(BLOCK_N_PERIODS)
             if -(i + k * wheel_size) % p not in squares
         )
         for i in range(p)
@@ -345,7 +346,7 @@ def header(
         primes: The odd primes of the type P checks, in increasing order.
         wheels: The wheels, from outermost to innermost, as in wheel_terms().
             Their odd primes must be the smallest ones of primes, since the
-            worker checks the others, PRIMES[WHEEL_PRIMES ..], one d at a
+            worker checks the others, PRIMES[N_WHEEL_PRIMES ..], one d at a
             time.
         tables: The tables of primes and wheels, see npz_tables(): tables.h
             holds them too, with the tables of the C half only.
@@ -394,15 +395,15 @@ def header(
 
     # One row per prime, padded up to MAX_PRIME with empty root lists
     roots_rows = []
-    num_roots_rows = []
+    n_roots_rows = []
     for p in primes:
         roots = square_roots(p)
         padded = roots + [[]] * (max_prime - len(roots))
         pairs = ("{" + c_array([*r, 0, 0][:2]) + "}" for r in padded)
         roots_rows.append("{" + c_array(pairs) + "}")
-        num_roots_rows.append("{" + c_array(len(r) for r in padded) + "}")
+        n_roots_rows.append("{" + c_array(len(r) for r in padded) + "}")
     roots_body = c_array(roots_rows)
-    num_roots_body = c_array(num_roots_rows)
+    n_roots_body = c_array(n_roots_rows)
 
     # One row per sieve prime (the primes after the wheel primes), padded up to
     # MAX_PRIME with empty masks
@@ -413,15 +414,15 @@ def header(
     sieve_body = c_array(sieve_rows)
 
     climb_body = c_array(climb_squares)
-    num_tuples = prod(len(ts) for ts in terms)
-    kept_percent = 100 * num_tuples / wheel_size
+    n_tuples = prod(len(ts) for ts in terms)
+    kept_percent = 100 * n_tuples / wheel_size
     wheel_defs = []
     for i, (w, ts) in enumerate(zip(wheels, terms, strict=True)):
         moduli = " * ".join(str(p**e) for p, e in w)
         wheel_defs.append(
             f"/* Wheel {i}: {moduli} */\n"
-            f"#define NUM_WHEEL_TERMS_{i} {len(ts)}\n"
-            f"static const uint64_t WHEEL_TERMS_{i}[NUM_WHEEL_TERMS_{i}] = "
+            f"#define N_WHEEL_TERMS_{i} {len(ts)}\n"
+            f"static const uint64_t WHEEL_TERMS_{i}[N_WHEEL_TERMS_{i}] = "
             f"{{{c_array(ts)}}};"
         )
     wheels_body = "\n".join(wheel_defs)
@@ -436,53 +437,53 @@ def header(
 #include <stdint.h>
 
 /**
- * The NUM_PRIMES primes of the type P checks, in increasing order.
+ * The N_PRIMES primes of the type P checks, in increasing order.
  */
-#define NUM_PRIMES {len(primes)}
+#define N_PRIMES {len(primes)}
 #define MAX_PRIME {max_prime}
-static const int PRIMES[NUM_PRIMES] = {{{c_array(primes)}}};
+static const int PRIMES[N_PRIMES] = {{{c_array(primes)}}};
 
 /**
  * Square roots of -r modulo PRIMES[i]:
- * ROOTS[i][r][0 .. NUM_ROOTS[i][r] - 1] are the b in [0, p) with
+ * ROOTS[i][r][0 .. N_ROOTS[i][r] - 1] are the b in [0, p) with
  * b^2 + r = 0 mod p, in increasing order. An odd prime has at most 2.
  */
-static const {root_type} ROOTS[NUM_PRIMES][MAX_PRIME][2] = {{{roots_body}}};
-static const uint8_t NUM_ROOTS[NUM_PRIMES][MAX_PRIME] = {{{num_roots_body}}};
+static const {root_type} ROOTS[N_PRIMES][MAX_PRIME][2] = {{{roots_body}}};
+static const uint8_t N_ROOTS[N_PRIMES][MAX_PRIME] = {{{n_roots_body}}};
 
 /**
- * Wheels, from outermost to innermost, over 16 and the WHEEL_PRIMES smallest
+ * Wheels, from outermost to innermost, over 16 and the N_WHEEL_PRIMES smallest
  * odd primes p, as factors p or p^2, with pairwise coprime moduli. Their
  * product is WHEEL_SIZE, a wheel that is never stored: its kept residues are
  * the k in [0, WHEEL_SIZE) with k = 0, 3 mod 4, k not 0, 12 mod 16 (type C2),
  * k not 7 mod 8 (type P at 2), -k a zero or non-square mod each wheel prime,
  * and k not 0 mod each p^2 factor (type Cp)
- * ({kept_percent:.3f}% of d kept, {num_tuples} residues). By the Chinese
+ * ({kept_percent:.3f}% of d kept, {n_tuples} residues). By the Chinese
  * remainder theorem, they are the sums WHEEL_TERMS_0[i_0] + WHEEL_TERMS_1[i_1]
  * + ... mod WHEEL_SIZE, over all the tuples (i_0, i_1, ...): each wheel term
  * is a kept residue r of that wheel, times the e = 1 mod its modulus and 0 mod
  * the others. The sums are not in increasing order.
  */
-#define WHEEL_PRIMES {n_wheel_primes}
+#define N_WHEEL_PRIMES {n_wheel_primes}
 #define WHEEL_SIZE UINT64_C({wheel_size})
-#define NUM_WHEELS {len(wheels)}
+#define N_WHEELS {len(wheels)}
 {wheels_body}
 
 /**
- * The worker goes through the d by blocks of BLOCK_SIZE = BLOCK_PERIODS
- * WHEEL_SIZE, with BLOCK_PERIODS = 64, a 128-bit value: for
+ * The worker goes through the d by blocks of BLOCK_SIZE = BLOCK_N_PERIODS
+ * WHEEL_SIZE, with BLOCK_N_PERIODS = 64, a 128-bit value: for
  * each residue d of the combined wheel, it sieves the 64 candidates
  * d + k WHEEL_SIZE of a block at once, with bit k of a 64-bit word for the
- * k-th one. For the sieve primes, PRIMES[WHEEL_PRIMES ..], bit k of
+ * k-th one. For the sieve primes, PRIMES[N_WHEEL_PRIMES ..], bit k of
  * SIEVE_MASKS[j][i] is set iff -(i + k WHEEL_SIZE) is not a nonzero square
- * mod p = PRIMES[WHEEL_PRIMES + j], for i in [0, p): ANDing the word with
+ * mod p = PRIMES[N_WHEEL_PRIMES + j], for i in [0, p): ANDing the word with
  * SIEVE_MASKS[j][d % p] clears the bits of the candidates p rules out (type P
  * at p, for d >= FAST_D_MIN).
  */
-#define BLOCK_PERIODS {BLOCK}
-#define BLOCK_SIZE ((unsigned __int128)BLOCK_PERIODS * WHEEL_SIZE)
-#define NUM_SIEVE_PRIMES (NUM_PRIMES - WHEEL_PRIMES)
-static const uint64_t SIEVE_MASKS[NUM_SIEVE_PRIMES][MAX_PRIME] =
+#define BLOCK_N_PERIODS {BLOCK_N_PERIODS}
+#define BLOCK_SIZE ((unsigned __int128)BLOCK_N_PERIODS * WHEEL_SIZE)
+#define N_SIEVE_PRIMES (N_PRIMES - N_WHEEL_PRIMES)
+static const uint64_t SIEVE_MASKS[N_SIEVE_PRIMES][MAX_PRIME] =
     {{{sieve_body}}};
 
 /**
@@ -490,8 +491,8 @@ static const uint64_t SIEVE_MASKS[NUM_SIEVE_PRIMES][MAX_PRIME] =
  * for type C2 (d = 0, 12 mod 16), and the squares among the wheel factors.
  * They are the values climb_chains() climbs by, see worker.c.
  */
-#define NUM_CLIMB_SQUARES {len(climb_squares)}
-static const uint64_t CLIMB_SQUARES[NUM_CLIMB_SQUARES] = {{{climb_body}}};
+#define N_CLIMB_SQUARES {len(climb_squares)}
+static const uint64_t CLIMB_SQUARES[N_CLIMB_SQUARES] = {{{climb_body}}};
 
 /**
  * For d > 4p^2, the type P check at p reduces to "is -d a nonzero square
@@ -522,7 +523,7 @@ def npz_tables(
 
         - wheel_size: WHEEL_SIZE;
         - wheel_terms_i: WHEEL_TERMS_i, for each wheel i;
-        - sieve_primes: the sieve primes, PRIMES[WHEEL_PRIMES ..];
+        - sieve_primes: the sieve primes, PRIMES[N_WHEEL_PRIMES ..];
         - sieve_masks: SIEVE_MASKS, one row per sieve prime, padded up to
           MAX_PRIME with empty masks.
 

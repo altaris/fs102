@@ -1,19 +1,19 @@
 #include "dataset.h"
 
 /**
- * @brief Write the num_bytes low bytes of x, little-endian.
+ * @brief Write the n_bytes low bytes of x, little-endian.
  */
-static void write_uint(FILE *f, uint64_t x, int num_bytes)
+static void write_uint(FILE *f, uint64_t x, int n_bytes)
 {
-    for (int i = 0; i < num_bytes; ++i)
+    for (int i = 0; i < n_bytes; ++i)
         fputc((int)((x >> (8 * i)) & 0xFF), f);
 }
 
-void dataset_write_header(FILE *f, uint64_t wheel_size, uint64_t block, int num_primes)
+void dataset_write_header(FILE *f, uint64_t wheel_size, uint64_t block, int n_primes)
 {
     write_uint(f, wheel_size, 8);
     write_uint(f, block, 8);
-    write_uint(f, (uint64_t)num_primes, 1);
+    write_uint(f, (uint64_t)n_primes, 1);
 }
 
 void dataset_write_record(FILE *f, uint128_t d, uint64_t a, uint64_t b)
@@ -30,14 +30,14 @@ void dataset_write_trailer(FILE *f)
 }
 
 /**
- * @brief Read num_bytes bytes into x, little-endian.
+ * @brief Read n_bytes bytes into x, little-endian.
  *
  * @return true, or false if the file ends before.
  */
-static bool read_uint(FILE *f, uint64_t *x, int num_bytes)
+static bool read_uint(FILE *f, uint64_t *x, int n_bytes)
 {
     *x = 0;
-    for (int i = 0; i < num_bytes; ++i)
+    for (int i = 0; i < n_bytes; ++i)
     {
         int c = fgetc(f);
         if (c == EOF)
@@ -47,12 +47,12 @@ static bool read_uint(FILE *f, uint64_t *x, int num_bytes)
     return true;
 }
 
-bool dataset_read_header(FILE *f, uint64_t *wheel_size, uint64_t *block, int *num_primes)
+bool dataset_read_header(FILE *f, uint64_t *wheel_size, uint64_t *block, int *n_primes)
 {
     uint64_t n;
     if (!read_uint(f, wheel_size, 8) || !read_uint(f, block, 8) || !read_uint(f, &n, 1))
         return false;
-    *num_primes = (int)n;
+    *n_primes = (int)n;
     return true;
 }
 

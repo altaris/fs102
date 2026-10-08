@@ -35,9 +35,9 @@ static inline uint64_t gcd_3(uint64_t a, uint64_t b, uint128_t c)
     return gcd_2(g, (uint64_t)(c % g));
 }
 
-int forms_num_primes(void)
+int forms_n_primes(void)
 {
-    return NUM_PRIMES;
+    return N_PRIMES;
 }
 
 /**
@@ -62,11 +62,11 @@ bool has_type_p_witness(uint128_t d, Form *w)
         w->c = (d + 1) / 8;
         return true;
     }
-    for (int i = 0; i < NUM_PRIMES; ++i)
+    for (int i = 0; i < N_PRIMES; ++i)
     {
         uint64_t p = PRIMES[i];
         int r = (int)(d % p);
-        if (r == 0 || NUM_ROOTS[i][r] == 0) // b would be 0 mod p, or no root
+        if (r == 0 || N_ROOTS[i][r] == 0) // b would be 0 mod p, or no root
             continue;
         uint64_t abs_b = ROOTS[i][r][0];
         if (((abs_b ^ (uint64_t)d) & 1) != 0) // b and d don't have same parity: b -= p
