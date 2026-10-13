@@ -29,27 +29,14 @@ from joblib import Parallel, delayed
 D_MAX = 10**33
 """Largest supported discriminant magnitude"""
 
-BLOCK_DIGITS = 12
-"""Output files are named `XXXXXXXXXXXX.bin` (12 digits)"""
+BLOCK_FILENAME_N_DIGITS = 12
+"""Output files are named `X...X.bin` with that many digits"""
 
 
-def read_block_size(tables_path: Path) -> int:
-    """Read `BLOCK_SIZE` from `tables.npz`.
-
-    It is `BLOCK_N_PERIODS` times `WHEEL_MODULUS`, as in `tables.h`.
-    """
-    tables = np.load(tables_path)
-    return int(tables["block_n_periods"]) * int(tables["wheel_modulus"])
-
-
-def parse_magnitude(
+def _parse_int(
     _ctx: click.Context, _param: click.Parameter, text: str | None
 ) -> int | None:
-    """Parse a discriminant magnitude, for `--end`.
-
-    Accepts an integer written in decimal, like `123`, or with an exponent,
-    like `1e22`, without rounding: `1.5e3` is $1500$, but `1.5` is rejected.
-    """
+    """Parse a text into a `Decimal` and assert that it's int and finite."""
     if text is None:
         return None
     msg = f"{text} is not a nonnegative integer such as 123 or 1e22"
@@ -63,7 +50,7 @@ def parse_magnitude(
     return int(value)
 
 
-def parse_machine(
+def _parse_machine(
     _ctx: click.Context, _param: click.Parameter, text: str
 ) -> tuple[frozenset[int], int]:
     """Parse `--machine i1,i2,...:n` into its residues and its modulus $n$."""
@@ -77,6 +64,12 @@ def parse_machine(
     if n < 1 or not all(0 <= i < n for i in residues):
         raise click.BadParameter(msg)
     return residues, n
+
+
+def read_block_size(tables_path: Path) -> int:
+    """Read the block size from `tables.npz`."""
+    tables = np.load(tables_path)
+    return int(tables["block_n_periods"]) * int(tables["wheel_modulus"])
 
 
 def available_gpus() -> list[str]:
@@ -93,15 +86,15 @@ def available_gpus() -> list[str]:
 def block_path(blocks_dir: Path, block: int) -> Path:
     """Return the dataset file of a block.
 
-    Its name is the index of the block, padded to `BLOCK_DIGITS` digits. It
-    sits in nested directories named after the digits before the last $3$, $3$
-    at a time from the right, so that a directory holds at most $1000$
-    entries:
+    Its name is the index of the block, padded to `BLOCK_FILENAME_N_DIGITS`
+    digits. It sits in nested directories named after the digits before the
+    last $3$, $3$ at a time from the right, so that a directory holds at most
+    $1000$ entries:
 
     >>> block_path(Path("blocks"), 1234567)
     PosixPath('blocks/000/001/234/000001234567.bin')
     """
-    name = f"{block:0{BLOCK_DIGITS}d}"
+    name = f"{block:0{BLOCK_FILENAME_N_DIGITS}d}"
     directories = []
     prefix = name[:-3]
     while prefix:
@@ -119,13 +112,11 @@ def job(
 ) -> tuple[Path, Path, list[int]]:
     """Invoke the worker binary on a block, on the GPU `gpu`.
 
-    The binary runs on `gpu`, which goes back to `free_gpus` when it is done.
-    It writes the dataset of the block as it goes, to a temporary file that
-    the caller renames to `output`, see `main`. It also prints one FS
-    discriminant per line, in hexadecimal, which are reported in decimal as
-    they come.
+    `gpu` goes back in the queue once the worker returns.
 
-    Returns `(temporary file, output, fs_discriminants)`.
+    Returns:
+        `(temporary file, output, fs_discriminants)`.
+
     """
     output.parent.mkdir(parents=True, exist_ok=True)
     tmp_output = output.with_name(output.name + ".tmp")
@@ -176,8 +167,10 @@ def resolve_end_block(
     if end_block > n_blocks_max:
         msg = f"Blocks must end at or below 1e33, i.e. <= {n_blocks_max}"
         raise click.BadParameter(msg, param_hint="--end / --end-block")
-    if end_block > 10**BLOCK_DIGITS:
-        msg = f"Block indices must have at most {BLOCK_DIGITS} digits"
+    if end_block > 10**BLOCK_FILENAME_N_DIGITS:
+        msg = (
+            f"Block indices must have at most {BLOCK_FILENAME_N_DIGITS} digits"
+        )
         raise click.BadParameter(msg, param_hint="--end / --end-block")
     return end_block
 
@@ -199,7 +192,7 @@ def resolve_end_block(
     "--end",
     type=str,
     default=None,
-    callback=parse_magnitude,
+    callback=_parse_int,
     help=(
         "Scan the blocks that end at or below this magnitude, e.g. 1e22 "
         "(default: 1e20); not with --end-block"
@@ -227,7 +220,7 @@ def resolve_end_block(
     "--machine",
     type=str,
     default="0:1",
-    callback=parse_machine,
+    callback=_parse_machine,
     help=(
         "Run the blocks N with N mod n in i1, i2, ..., given as i1,i2,...:n "
         "(default: 0:1, all the blocks)"
@@ -280,18 +273,13 @@ def main(
         len(range(start_block + (i - start_block) % n, end_block, n))
         for i in residues
     )
-    n_skipped = 0
-    n_fs_discriminants = 0
+    n_skipped, n_fsds = 0, 0
 
     def jobs() -> Iterator[Any]:
-        r"""Yield a job for each block of this machine that is not done.
+        """Yield a job, with a free GPU, for each block not done yet.
 
-        The blocks of this machine are the $N$ in
-        $[\mathrm{start\_block}, \mathrm{end\_block})$ with $N \bmod n$ in
-        `residues`, in increasing order, and the done ones are those
-        whose file exists: the files are only checked as the jobs are asked
-        for, so the memory is constant. Each job gets a free GPU, waiting for
-        one if needed.
+        The block files are checked lazily, as jobs are requested, so memory
+        stays constant.
         """
         nonlocal n_skipped
         for block in range(start_block, end_block):
@@ -305,32 +293,30 @@ def main(
                 binary, free_gpus.get(), free_gpus, block, output
             )
 
-    # Threads: each job only waits on its worker process
-    executor = Parallel(
+    executor = Parallel(  # use threads: each job only waits on its worker
         n_jobs=len(gpu_list), prefer="threads", return_as="generator"
     )
+
     start_time = time.perf_counter()
     results = executor(jobs())
-
-    for n_done, (tmp_output, output, fs_discriminants) in enumerate(
-        results, start=1
-    ):
-        # The FS discriminants are saved before the block file appears, which
-        # marks the block done: a crash can only repeat them, never lose them
-        save_fs_discriminants(fsd_file, fs_discriminants)
+    for n_done, (tmp_output, output, fsds) in enumerate(results, start=1):
+        # Save the FSDs BEFORE renaming the temporary output and marking the
+        # job as done: a crash in between can only repeat FSDs, never lose them
+        save_fs_discriminants(fsd_file, fsds)
         tmp_output.replace(output)
-        n_fs_discriminants += len(fs_discriminants)
+
+        n_all_done = n_skipped + n_done
+        n_fsds += len(fsds)
 
         elapsed = time.perf_counter() - start_time
         speed = n_done * block_size / elapsed
-        n_all_done = n_skipped + n_done
         eta_sec = (n_total - n_all_done) * elapsed / n_done
         click.echo(
             f"\r[{n_all_done / n_total * 100:5.1f}%] "
             f"{n_all_done}/{n_total} blocks | "
             f"Speed: {speed / 1e12:6.2f} Td/s | "
             f"ETA: {eta_sec / 3600:5.2f}h | "
-            f"New FSDs: {n_fs_discriminants}",
+            f"New FSDs: {n_fsds}",
             nl=False,
         )
 
