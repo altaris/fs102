@@ -1,5 +1,6 @@
 # fs102
 
+[![License](https://img.shields.io/badge/license-MIT-yellow?style=plastic)](https://choosealicense.com/licenses/mit/)
 ![GPU](https://img.shields.io/badge/brr-brr?style=plastic&logo=nvidia&label=GPU)
 
 Searching for negative fully symmetric discriminants (FSDs), also called
