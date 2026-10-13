@@ -1,15 +1,16 @@
-"""Run the worker in parallel over blocks of discriminants, one per GPU.
+r"""Run the worker in parallel over blocks of discriminants, one per GPU.
 
-The worker scans block N, the discriminant magnitudes in [N B, (N + 1) B - 1],
-where B = BLOCK_SIZE, 64 periods of its wheels, is read from tables.npz,
-generated with the tables.h the worker is compiled with. Each block gets its
-own dataset file in blocks/, see block_path(): together, these files form the
-dataset. A block is done when its file exists, since the file only appears
-once the worker succeeded: there is no other record of the done blocks.
+The worker scans block $N$, the discriminant magnitudes in
+$[N B, (N + 1) B - 1]$, where $B$ = `BLOCK_SIZE`, $64$ periods of its wheels,
+is read from `tables.npz`, generated with the `tables.h` the worker is
+compiled with. Each block gets its own dataset file in `blocks/`, see
+`block_path`: together, these files form the dataset. A block is done when its
+file exists, since the file only appears once the worker succeeded: there is
+no other record of the done blocks.
 
-Machines can share the blocks with --machine: each machine runs the blocks N
-with N mod n in its residues. Merging their blocks/ (and fsd-*.txt) merges the
-results.
+Machines can share the blocks with `--machine`: each machine runs the blocks
+$N$ with $N \bmod n$ in its residues. Merging their `blocks/` (and
+`fsd-*.txt`) merges the results.
 """
 
 import os
@@ -34,17 +35,17 @@ BLOCK_DIGITS = 12
 
 
 def read_block_size(tables_path: Path) -> int:
-    """Read BLOCK_SIZE = 64 WHEEL_SIZE from the tables.npz of the worker."""
-    return 64 * int(np.load(tables_path)["wheel_size"])
+    """Read `BLOCK_SIZE` = $64$ `WHEEL_MODULUS` from `tables.npz`."""
+    return 64 * int(np.load(tables_path)["wheel_modulus"])
 
 
 def parse_magnitude(
     _ctx: click.Context, _param: click.Parameter, text: str | None
 ) -> int | None:
-    """Parse a discriminant magnitude, for --end.
+    """Parse a discriminant magnitude, for `--end`.
 
-    Accepts an integer written in decimal, like 123, or with an exponent, like
-    1e22, without rounding: 1.5e3 is 1500, but 1.5 is rejected.
+    Accepts an integer written in decimal, like `123`, or with an exponent,
+    like `1e22`, without rounding: `1.5e3` is $1500$, but `1.5` is rejected.
     """
     if text is None:
         return None
@@ -62,7 +63,7 @@ def parse_magnitude(
 def parse_machine(
     _ctx: click.Context, _param: click.Parameter, text: str
 ) -> tuple[frozenset[int], int]:
-    """Parse --machine i1,i2,...:n into its residues and its modulus n."""
+    """Parse `--machine i1,i2,...:n` into its residues and its modulus $n$."""
     msg = f"{text} is not of the form i1,i2,...:n, with 0 <= ij < n"
     try:
         residues_text, n_text = text.split(":")
@@ -76,7 +77,7 @@ def parse_machine(
 
 
 def available_gpus() -> list[str]:
-    """Return the indices of the GPUs of the machine, from nvidia-smi."""
+    """Return the indices of the GPUs of the machine, from `nvidia-smi`."""
     lines = subprocess.run(
         ["nvidia-smi", "--list-gpus"],  # noqa: S607
         capture_output=True,
@@ -89,9 +90,10 @@ def available_gpus() -> list[str]:
 def block_path(blocks_dir: Path, block: int) -> Path:
     """Return the dataset file of a block.
 
-    Its name is the index of the block, padded to BLOCK_DIGITS digits. It sits
-    in nested directories named after the digits before the last 3, 3 at a
-    time from the right, so that a directory holds at most 1000 entries:
+    Its name is the index of the block, padded to `BLOCK_DIGITS` digits. It
+    sits in nested directories named after the digits before the last $3$, $3$
+    at a time from the right, so that a directory holds at most $1000$
+    entries:
 
     >>> block_path(Path("blocks"), 1234567)
     PosixPath('blocks/000/001/234/000001234567.bin')
@@ -112,14 +114,15 @@ def job(
     block: int,
     output: Path,
 ) -> tuple[Path, Path, list[int]]:
-    """Invoke the worker binary on a block, on the GPU gpu.
+    """Invoke the worker binary on a block, on the GPU `gpu`.
 
-    The binary runs on gpu, which goes back to free_gpus when it is done. It
-    writes the dataset of the block as it goes, to a temporary file that the
-    caller renames to output, see main(). It also prints one FS discriminant
-    per line, in hexadecimal, which are reported in decimal as they come.
+    The binary runs on `gpu`, which goes back to `free_gpus` when it is done.
+    It writes the dataset of the block as it goes, to a temporary file that
+    the caller renames to `output`, see `main`. It also prints one FS
+    discriminant per line, in hexadecimal, which are reported in decimal as
+    they come.
 
-    Returns (temporary file, output, fs_discriminants).
+    Returns `(temporary file, output, fs_discriminants)`.
     """
     output.parent.mkdir(parents=True, exist_ok=True)
     tmp_output = output.with_name(output.name + ".tmp")
@@ -144,7 +147,7 @@ def job(
 
 
 def save_fs_discriminants(path: Path, fs_discriminants: list[int]) -> None:
-    """Append FS discriminants to path, one per line."""
+    """Append FS discriminants to `path`, one per line."""
     with path.open("a") as f:
         f.writelines(f"{d}\n" for d in fs_discriminants)
 
@@ -152,10 +155,10 @@ def save_fs_discriminants(path: Path, fs_discriminants: list[int]) -> None:
 def resolve_end_block(
     end_block: int | None, end: int | None, block_size: int
 ) -> int:
-    """Return the end block, not inclusive, from --end-block or --end.
+    """Return the end block, not inclusive, from `--end-block` or `--end`.
 
-    Without either, end is 1e20. The blocks before the end block are the ones
-    that end at or below end.
+    Without either, `end` is $10^{20}$. The blocks before the end block are the
+    ones that end at or below `end`.
     """
     if end_block is not None and end is not None:
         msg = "--end and --end-block are mutually exclusive"
@@ -278,10 +281,11 @@ def main(
     n_fs_discriminants = 0
 
     def jobs() -> Iterator[Any]:
-        """Yield a job for each block of this machine that is not done.
+        r"""Yield a job for each block of this machine that is not done.
 
-        The blocks of this machine are the N in [start_block, end_block) with
-        N mod n in residues, in increasing order, and the done ones are those
+        The blocks of this machine are the $N$ in
+        $[\mathrm{start\_block}, \mathrm{end\_block})$ with $N \bmod n$ in
+        `residues`, in increasing order, and the done ones are those
         whose file exists: the files are only checked as the jobs are asked
         for, so the memory is constant. Each job gets a free GPU, waiting for
         one if needed.

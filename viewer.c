@@ -58,26 +58,26 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    uint64_t wheel_size, block;
+    uint64_t wheel_modulus, block;
     int n_primes;
-    if (!dataset_read_header(f, &wheel_size, &block, &n_primes))
+    if (!dataset_read_header(f, &wheel_modulus, &block, &n_primes))
     {
         fprintf(stderr, "%s: no header\n", argv[1]);
         return 1;
     }
 
     // A block is 64 periods of the wheel
-    const uint128_t block_size = (uint128_t)64 * wheel_size;
-    printf("Wheel size  : %" PRIu64 "\n", wheel_size);
-    printf("Odd primes  : %d\n", n_primes);
-    printf("Block size  : ");
+    const uint128_t block_size = (uint128_t)64 * wheel_modulus;
+    printf("Wheel modulus : %" PRIu64 "\n", wheel_modulus);
+    printf("Odd primes    : %d\n", n_primes);
+    printf("Block size    : ");
     print_uint128(block_size);
     printf("\n");
-    printf("Block index : %" PRIu64 "\n", block);
-    printf("Lower bound : ");
+    printf("Block index   : %" PRIu64 "\n", block);
+    printf("Lower bound   : ");
     print_uint128(block * block_size);
     printf("\n");
-    printf("Upper bound : ");
+    printf("Upper bound   : ");
     print_uint128((block + 1) * block_size - 1);
     printf("\n\n");
 

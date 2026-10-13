@@ -174,8 +174,8 @@ static void check_survivors(FILE *f, uint64_t block, uint64_t r, uint64_t bits)
     while (bits)
     {
         // if bits = 0b101000 then __builtin_ctzll(bits) is 3,
-        // and we'll check d + 3 * WHEEL_SIZE
-        check_large(f, d + (uint128_t)__builtin_ctzll(bits) * WHEEL_SIZE);
+        // and we'll check d + 3 * WHEEL_MODULUS
+        check_large(f, d + (uint128_t)__builtin_ctzll(bits) * WHEEL_MODULUS);
         bits &= bits - 1;
         // clear the lowest set bit, so bits = 0b100000 now
     }
@@ -191,13 +191,15 @@ static void check_survivors(FILE *f, uint64_t block, uint64_t r, uint64_t bits)
  * Only visits the d that the wheels cannot rule out (any other d has a type A
  * witness at 2 or at a wheel prime, or is type F_q, see make_tables.py). For
  * each residue r of the combined wheel, the GPU sieves the 64 candidates
- * base + r + k WHEEL_SIZE of the block at once, see sieve_gpu.cu, and the
+ * base + r + k WHEEL_MODULUS of the block at once, see sieve_gpu.cu, and the
  * survivors are decided here with check_large(), in the order of the residues
- * in the loops over the wheel terms (see tables.h). The GPU only sees the
- * r < WHEEL_SIZE, and only the survivors are computed in 128 bits.
+ * in the loops over the lifted suspicious residues (see tables.h). The GPU
+ * only sees the r < WHEEL_MODULUS, and only the survivors are computed in 128
+ * bits.
  *
- * In block 0, the d < LARGE_D_MIN are left to scan_small(): since WHEEL_SIZE >
- * LARGE_D_MIN, they are among the k = 0 candidates base + r = r.
+ * In block 0, the d < LARGE_D_MIN are left to scan_small(): since
+ * WHEEL_MODULUS > LARGE_D_MIN, they are among the k = 0 candidates
+ * base + r = r.
  *
  * @param block The index N of the block, which starts at base = N BLOCK_SIZE.
  */
@@ -220,7 +222,7 @@ int main(int argc, char *argv[])
     {
         fprintf(stderr, "Usage: %s <block> <output>\n", argv[0]);
         fprintf(stderr, "  Scans block N, i.e. [N B, (N + 1) B - 1] with B = 64 * %" PRIu64 ", for N <= %" PRIu64 "\n",
-                WHEEL_SIZE, max_block);
+                WHEEL_MODULUS, max_block);
         return 1;
     }
 
@@ -240,7 +242,7 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    dataset_write_header(f, WHEEL_SIZE, block, N_PRIMES);
+    dataset_write_header(f, WHEEL_MODULUS, block, N_PRIMES);
     if (block == 0)
         scan_small(f, 3, LARGE_D_MIN - 1);
     scan_large(f, block);

@@ -82,12 +82,12 @@ out/viewer OUTPUT_FILE
 which will give something that looks like this:
 
 ```
-Wheel size  : 313986271960080720
-Odd primes  : 53
-Block size  : 20095121405445166080
-Block index : 130
-Lower bound : 2612365782707871590400
-Upper bound : 2632460904113316756479
+Wheel modulus : 313986271960080720
+Odd primes    : 53
+Block size    : 20095121405445166080
+Block index   : 130
+Lower bound   : 2612365782707871590400
+Upper bound   : 2632460904113316756479
 
 2614050564704503636420 (277, 132, 2359251412188180193)
 2618834542949501856532 (257, 214, 2547504419211577726)
@@ -202,7 +202,7 @@ The worker produces binary _block_ files, containing the results of a scan over
 a block, which is an interval of discriminant magnitudes of the form
 $[N B,
 (N + 1) B - 1]$, where $B = 64 W$ is the _block size_,
-$W = 313986271960080720$ is the _wheel size_, and $64$ stands for the _number of
+$W = 313986271960080720$ is the _wheel modulus_, and $64$ stands for the _number of
 periods per block_.
 
 Each file contains a header and a sequence of records.

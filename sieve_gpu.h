@@ -15,8 +15,10 @@ extern "C"
 
     /**
      * A wheel residue r of the block, with the bits of its candidates
-     * base + r + k WHEEL_SIZE that survive the sieve: bit k for k in [0, 64).
-     * r is the sum of the wheel terms (i0, i1, i2, i3), see tables.h, and
+     * base + r + k WHEEL_MODULUS that survive the sieve: bit k for k in
+     * [0, 64).
+     * r is the sum of the lifted suspicious residues (i0, i1, i2, i3), see
+     * tables.h, and
      * order the index of (i0, i1, i2, i3) in lexicographic order: sorting by
      * order makes the order of the dataset file independent of the GPU.
      */
