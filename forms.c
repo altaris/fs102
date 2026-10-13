@@ -50,7 +50,7 @@ int forms_n_primes(void)
  * 0 < |b| < p < c. It is then reduced, and primitive since p is prime and does
  * not divide b. Both roots of -d mod p give the same |b|.
  *
- * For d >= FAST_D_MIN, c > p always holds, so d is type A iff d = 7 mod 8 or
+ * For d >= LARGE_D_MIN, c > p always holds, so d is type A iff d = 7 mod 8 or
  * -d is a nonzero square mod some prime of PRIMES.
  */
 bool has_type_a_witness(uint128_t d, Form *w)
@@ -91,7 +91,7 @@ bool has_type_e_witness(uint128_t d, Form *w)
 {
     // Largest a with 3a^2 < d: the floating point estimate can be off for large
     // d, so it is corrected with exact 128-bit integer arithmetic. a < 2^64
-    // since d <= D_MAX_LIMIT.
+    // since d <= D_MAX.
     uint64_t max_a = (uint64_t)sqrtl((long double)d / 3.0L);
     while (max_a > 0 && 3 * (uint128_t)max_a * max_a >= d)
         --max_a;

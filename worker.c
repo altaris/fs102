@@ -94,7 +94,7 @@ static bool check_constructively(FILE *f, uint128_t d)
 
 /**
  * @brief Check the values q^2 d, and so on, above the FS value d, up to
- * D_MAX_LIMIT, for the q^2 in CLIMB_SQUARES.
+ * D_MAX, for the q^2 in CLIMB_SQUARES.
  *
  * The wheels skip the type F_q values, which are not FS as soon as d / q^2 is
  * not: type F_2 (d = 0, 12 mod 16), and type F_3 (d = 0 mod 9) if 9 is a wheel
@@ -102,7 +102,7 @@ static bool check_constructively(FILE *f, uint128_t d)
  * value above 4 p^4 has a witness (p^2, p m, c) of its own. So
  * when d is FS, the q^2 d have to be checked directly, and so on from each of
  * them that is FS: a value that is not FS ends its branch. A value below
- * FAST_D_MIN is not skipped, so scan_small() checks it directly instead, and
+ * LARGE_D_MIN is not skipped, so scan_small() checks it directly instead, and
  * climbs from it.
  *
  * To check each value once, a skipped value comes from its parent: its
@@ -111,7 +111,7 @@ static bool check_constructively(FILE *f, uint128_t d)
  * (otherwise it comes from q^2 d / q'^2). Since 4d is always type F_2, and
  * q^2 d type F_q for odd q, this is the only condition. CLIMB_SQUARES is in
  * decreasing order, so the larger q'^2 are the ones before q^2. The recursion
- * is at most log_4(D_MAX_LIMIT) < 32 deep.
+ * is less than log_4(D_MAX) < 55 deep.
  *
  * The records go to f with the others, so that a dataset file holds the
  * records of the d whose root is in its range, not in increasing order (the
@@ -125,14 +125,14 @@ static void climb_chains(FILE *f, uint128_t d)
         if (i > 0 && d % CLIMB_SQUARES[i - 1] == 0)
             return; // so are the next ones: q^2 d comes from q^2 d / q'^2
         const uint64_t u = CLIMB_SQUARES[i];
-        if (d <= D_MAX_LIMIT / u // u d <= D_MAX_LIMIT, without overflow
-            && u * d >= FAST_D_MIN && check_constructively(f, u * d))
+        if (d <= D_MAX / u // u d <= D_MAX, without overflow
+            && u * d >= LARGE_D_MIN && check_constructively(f, u * d))
             climb_chains(f, u * d);
     }
 }
 
 /**
- * @brief Scan [d_start, d_end], for d < FAST_D_MIN.
+ * @brief Scan [d_start, d_end], for d < LARGE_D_MIN.
  *
  * Checks every valid d constructively, recording its witness or FS record.
  *
@@ -149,8 +149,8 @@ static void scan_small(FILE *f, uint64_t d_start, uint64_t d_end)
  * @brief Decide a d that survived the wheels and the sieve, and record it.
  *
  * d is known to be a discriminant, not type F_q, and not type A_p for p = 2
- * or any of PRIMES: searches for a type E witness, and records it, or the FS record
- * if there is none.
+ * or any of PRIMES: searches for a type E witness, and records it, or the FS
+ * record if there is none.
  */
 static void check_large(FILE *f, uint128_t d)
 {
@@ -196,15 +196,15 @@ static void check_survivors(FILE *f, uint64_t block, uint64_t r, uint64_t bits)
  * in the loops over the wheel terms (see tables.h). The GPU only sees the
  * r < WHEEL_SIZE, and only the survivors are computed in 128 bits.
  *
- * In block 0, the d < FAST_D_MIN are left to scan_small(): since WHEEL_SIZE >
- * FAST_D_MIN, they are among the k = 0 candidates base + r = r.
+ * In block 0, the d < LARGE_D_MIN are left to scan_small(): since WHEEL_SIZE >
+ * LARGE_D_MIN, they are among the k = 0 candidates base + r = r.
  *
  * @param block The index N of the block, which starts at base = N BLOCK_SIZE.
  */
 static void scan_large(FILE *f, uint64_t block)
 {
     shift_sieve_masks((uint128_t)block * BLOCK_SIZE);
-    const uint64_t r_low = (block == 0) ? FAST_D_MIN : 0;
+    const uint64_t r_low = (block == 0) ? LARGE_D_MIN : 0;
     size_t count;
     Survivor *survivors = gpu_sieve_block(&SIEVE_MASKS_SHIFTED[0][0], r_low, &count);
     for (size_t i = 0; i < count; ++i)
@@ -214,8 +214,8 @@ static void scan_large(FILE *f, uint64_t block)
 
 int main(int argc, char *argv[])
 {
-    // The last block that ends at or below D_MAX_LIMIT
-    const uint64_t max_block = (uint64_t)((D_MAX_LIMIT + 1) / BLOCK_SIZE - 1);
+    // The last block that ends at or below D_MAX
+    const uint64_t max_block = (uint64_t)((D_MAX + 1) / BLOCK_SIZE - 1);
     if (argc != 3)
     {
         fprintf(stderr, "Usage: %s <block> <output>\n", argv[0]);
@@ -242,7 +242,7 @@ int main(int argc, char *argv[])
 
     dataset_write_header(f, WHEEL_SIZE, block, N_PRIMES);
     if (block == 0)
-        scan_small(f, 3, FAST_D_MIN - 1);
+        scan_small(f, 3, LARGE_D_MIN - 1);
     scan_large(f, block);
 
     if (ferror(f) || fclose(f) != 0)

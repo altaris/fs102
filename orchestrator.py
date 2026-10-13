@@ -25,7 +25,7 @@ import click
 import numpy as np
 from joblib import Parallel, delayed
 
-# The largest supported discriminant magnitude, D_MAX_LIMIT in forms.h: the
+# The largest supported discriminant magnitude, D_MAX in forms.h: the
 # worker only takes the blocks that end at or below it
 D_MAX = 10**33
 

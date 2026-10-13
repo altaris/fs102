@@ -140,7 +140,7 @@ def suspicious_residues_pe(p: int, e: int) -> list[int]:
     r"""Return the "suspicious" discriminant residues mod $p^e$.
 
     A suspicious discriminant residue mod $p^e$ is one that a large $D$
-    (at least FAST_D_MIN) can have without being ruled out as non-FS by type
+    (at least LARGE_D_MIN) can have without being ruled out as non-FS by type
     $\mathbf{A_p}$, nor by type $\mathbf{F_p}$ ($\mathbf{F_2}$, $\mathbf{F_3}$,
     or $\mathbf{F_+}$ for $p \geq 5$). The smaller $D$ are all checked by
     `scan_small` in `worker.c` instead. The suspicious residues $r$ are:
@@ -372,7 +372,7 @@ def header(
 
     Raises:
         click.ClickException: If a wheel factor is not 2^4, p or p^2 for an
-            odd prime p, with 4 p^4 < FAST_D_MIN for p^2 and p >= 5, if the
+            odd prime p, with 4 p^4 < LARGE_D_MIN for p^2 and p >= 5, if the
             wheel primes are not 2 and the smallest of primes, each once, or if
             the wheel size is too large for the 64-bit arithmetic of the
             worker.
@@ -384,9 +384,9 @@ def header(
         if (p, e) != (2, 4) and (p == 2 or e not in (1, 2)):
             msg = f"Wheel factor {p}^{e} is not 2^4, nor p or p^2 for odd p"
             raise click.ClickException(msg)
-        # Type F_+ (p^2, p >= 5) needs D > 4 p^4 for its witness: FAST_D_MIN
+        # Type F_+ (p^2, p >= 5) needs D > 4 p^4 for its witness: LARGE_D_MIN
         if p >= 5 and e == 2 and 4 * p**4 >= 4 * max_prime**2 + 1:
-            msg = f"Wheel factor {p}^2 needs 4 * {p}^4 below FAST_D_MIN"
+            msg = f"Wheel factor {p}^2 needs 4 * {p}^4 below LARGE_D_MIN"
             raise click.ClickException(msg)
     wheel_primes = sorted(p for p, _ in factors)
     n_wheel_primes = len(wheel_primes) - 1  # the odd ones
@@ -409,9 +409,9 @@ def header(
     if 2 * wheel_size >= 2**64:
         msg = f"Wheel size {wheel_size} is too large for 64 bits"
         raise click.ClickException(msg)
-    # In block 0, only the k = 0 candidates can be below FAST_D_MIN
+    # In block 0, only the k = 0 candidates can be below LARGE_D_MIN
     if wheel_size <= 4 * max_prime**2 + 1:
-        msg = f"Wheel size {wheel_size} must be above FAST_D_MIN"
+        msg = f"Wheel size {wheel_size} must be above LARGE_D_MIN"
         raise click.ClickException(msg)
     root_type = c_uint_type(max_prime - 1)
 
@@ -501,7 +501,7 @@ static const uint8_t N_ROOTS[N_PRIMES][MAX_PRIME] = {{{n_roots_body}}};
  * SIEVE_MASKS[j][i] is set iff -(i + k WHEEL_SIZE) is not a nonzero square
  * mod p = PRIMES[N_WHEEL_PRIMES + j], for i in [0, p): ANDing the word with
  * SIEVE_MASKS[j][d % p] clears the bits of the candidates p rules out (type
- * A_p, for d >= FAST_D_MIN).
+ * A_p, for d >= LARGE_D_MIN).
  */
 #define BLOCK_N_PERIODS {BLOCK_N_PERIODS}
 #define BLOCK_SIZE ((unsigned __int128)BLOCK_N_PERIODS * WHEEL_SIZE)
@@ -521,10 +521,10 @@ static const uint64_t CLIMB_SQUARES[N_CLIMB_SQUARES] = {{{climb_body}}};
  * For d > 4p^2, the type A_p check reduces to "is -d a nonzero square
  * mod p": with b a root, parity-matched to d, the form (p, b, (b^2 + d) / 4p)
  * has c > p since d > 4p^2, so it is a witness iff 0 < |b| < p, i.e. iff p
- * does not divide d (otherwise b = 0 or |b| = p). Above FAST_D_MIN this holds
+ * does not divide d (otherwise b = 0 or |b| = p). Above LARGE_D_MIN this holds
  * for all PRIMES.
  */
-#define FAST_D_MIN ((uint64_t)4 * MAX_PRIME * MAX_PRIME + 1)
+#define LARGE_D_MIN ((uint64_t)4 * MAX_PRIME * MAX_PRIME + 1)
 #endif
 """
 
