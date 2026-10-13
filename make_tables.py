@@ -583,8 +583,8 @@ def npz_tables(
 def main(output: Path, npz: Path) -> None:
     """Generate the tables for ODD_PRIMES."""
     tables = npz_tables(ODD_PRIMES, WHEELS)
+    np.savez(npz, allow_pickle=False, **tables)
     output.write_text(header(ODD_PRIMES, WHEELS, tables))
-    np.savez(npz, **tables)
 
 
 if __name__ == "__main__":
