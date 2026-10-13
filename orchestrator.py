@@ -1,12 +1,12 @@
 r"""Run the worker in parallel over blocks of discriminants, one per GPU.
 
 The worker scans block $N$, the discriminant magnitudes in
-$[N B, (N + 1) B - 1]$, where $B$ = `BLOCK_SIZE`, $64$ periods of its wheels,
-is read from `tables.npz`, generated with the `tables.h` the worker is
-compiled with. Each block gets its own dataset file in `blocks/`, see
-`block_path`: together, these files form the dataset. A block is done when its
-file exists, since the file only appears once the worker succeeded: there is
-no other record of the done blocks.
+$[N B, (N + 1) B - 1]$, where $B$ = `BLOCK_SIZE`, `BLOCK_N_PERIODS` periods
+of its wheel, is read from `tables.npz`, generated with the `tables.h` the
+worker is compiled with. Each block gets its own dataset file in `blocks/`,
+see `block_path`: together, these files form the dataset. A block is done when
+its file exists, since the file only appears once the worker succeeded: there
+is no other record of the done blocks.
 
 Machines can share the blocks with `--machine`: each machine runs the blocks
 $N$ with $N \bmod n$ in its residues. Merging their `blocks/` (and
@@ -26,17 +26,20 @@ import click
 import numpy as np
 from joblib import Parallel, delayed
 
-# The largest supported discriminant magnitude, D_MAX in forms.h: the
-# worker only takes the blocks that end at or below it
 D_MAX = 10**33
+"""Largest supported discriminant magnitude"""
 
-# The number of digits of the names of the dataset files, see block_path()
 BLOCK_DIGITS = 12
+"""Output files are named `XXXXXXXXXXXX.bin` (12 digits)"""
 
 
 def read_block_size(tables_path: Path) -> int:
-    """Read `BLOCK_SIZE` = $64$ `WHEEL_MODULUS` from `tables.npz`."""
-    return 64 * int(np.load(tables_path)["wheel_modulus"])
+    """Read `BLOCK_SIZE` from `tables.npz`.
+
+    It is `BLOCK_N_PERIODS` times `WHEEL_MODULUS`, as in `tables.h`.
+    """
+    tables = np.load(tables_path)
+    return int(tables["block_n_periods"]) * int(tables["wheel_modulus"])
 
 
 def parse_magnitude(

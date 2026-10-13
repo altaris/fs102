@@ -466,6 +466,8 @@ def make_tables(
 
         - `wheel_modulus` (`uint64`): the product of all prime-exponent pairs
           in `SUB_WHEELS`, corresponds to `WHEEL_MODULUS` in `tables.h`.
+        - `block_n_periods` (`uint64`): `BLOCK_N_PERIODS`, the number of
+          periods of the wheel in a block, as in `tables.h`.
         - `lifted_suspicious_residues_i` (`(n_i,)`, `uint64`, where $n_i$ is
           the size of sub-wheel $i$): the lifts of its suspicious residues
           to residues mod `wheel_modulus`, see `lift_residues`. Corresponds to
@@ -491,6 +493,7 @@ def make_tables(
     )
     tables = {
         "wheel_modulus": np.uint64(wheel_modulus),
+        "block_n_periods": np.uint64(BLOCK_N_PERIODS),
         "sieve_primes": np.array(sieve_primes, dtype=np.int64),
         "sieve_masks": masks,
     }
