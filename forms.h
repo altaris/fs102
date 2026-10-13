@@ -31,19 +31,19 @@ typedef struct
 int forms_n_primes(void);
 
 /**
- * @brief Type P witness of d, at 2 or else at the first prime of PRIMES that
+ * @brief Type A witness of d, at 2 or else at the first prime of PRIMES that
  *        gives one.
  *
  * Valid for every d, unlike the worker's has_type_p_witness_fast(), which
  * needs d >= FAST_D_MIN, only checks odd primes and returns no witness.
  *
  * @param w Set to the witness, if any.
- * @return true iff d is type P.
+ * @return true iff d is type A.
  */
-bool has_type_p_witness(uint128_t d, Form *w);
+bool has_type_a_witness(uint128_t d, Form *w);
 
 /**
- * @brief Witness of a d without a type P witness, by exhaustive search.
+ * @brief Witness of a d without a type A witness, by exhaustive search.
  *
  * @param d At most D_MAX_LIMIT.
  * @param w Set to the first witness found, if any.

@@ -48,7 +48,7 @@ __constant__ int WHEEL_SIZE_MOD[N_SIEVE_PRIMES];
  * For each of its residues r, a thread starts from a word of 64 bits, bit k
  * for the candidate base + r + k WHEEL_SIZE of the block, and ANDs it with
  * the mask of r mod p, for each sieve prime p: this clears the bits of the
- * candidates with a type P witness at p, see SIEVE_MASKS in tables.h and
+ * candidates with a type A_p witness, see SIEVE_MASKS in tables.h and
  * SIEVE_MASKS_SHIFTED in worker.c. If any bit is left, it appends r to
  * survivors. Each prime clears about half of the bits, so the word is usually
  * 0 after a few primes: the thread stops then, checking once every

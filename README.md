@@ -129,23 +129,25 @@ form $a x^2 + b x y + c y^2$ with $b^2 - 4ac = \Delta$, $0 < b < a < c$, and
 $\gcd(a, b, c) = 1$. We sort discriminants into 5 types:
 
 - **Fully symmetric** (FS): what we are looking for.
-- **Type P**: $D$ has a witness with $a \leq 251$ a prime number.
-- **Type C2**: $D$ doesn't have type P, is _large_ (i.e. $\geq 252005$, see the
-  paper), and $2$ divides the conductor of $\Delta$. If $\Delta / 4$ is not FS,
-  neither is $\Delta$.
-- **Type C3**: $D$ doesn't have type P, is _large_ (i.e. $\geq 252005$, see the
-  paper), and $3$ divides the conductor of $\Delta$. If $\Delta / 4$ is not FS,
-  neither is $\Delta$.
-- **Type E**: otherwise.
+- **Type $\mathbf{A}$**: $D$ has a witness with $a \leq 251$ a prime number
+  (type $\mathbf{A_p}$ if $a = p$).
+- **Type $\mathbf{F_2}$**: $D$ doesn't have type $\mathbf{A}$, is _large_ (i.e.
+  $\geq 252005$, see the paper), and $2$ divides the conductor $\mathfrak{f}$ of
+  $\Delta$. If $\Delta / 4$ is not FS, neither is $\Delta$.
+- **Type $\mathbf{F_3}$**: $D$ doesn't have type $\mathbf{A}$, is _large_ (i.e.
+  $\geq 252005$, see the paper), and $3 \mid \mathfrak{f}$. If $\Delta / 9$ is
+  not FS, neither is $\Delta$.
+- **Type $\mathbf{E}$**: otherwise.
 
-We could have a general definition of type Cp for any prime $p$, but in our
-codebase we only use the cases $p \in \{ 2, 3 \}$.
+Type $\mathbf{F_p}$ can be defined for any prime $p$. For $p \geq 5$ (type
+$\mathbf{F_+}$), a large enough $D$ is never FS: it has an explicit witness with
+$a = p^2$ (see the paper). The wheels currently only use $p \in \{ 2, 3 \}$.
 
-### Checking if a discriminant has type P
+### Checking if a discriminant has type $\mathbf{A}$
 
 If $\Delta = -D$ is a nonzero square mod $p$, where $p \leq 251$ is an _odd_
-prime, then it might have type P. The potential witness in question is
-$Q = p
+prime, then it might have type $\mathbf{A}$. The potential witness in question
+is $Q = p
 x^2 + b x y + c y^2$ where
 
 1. for $b_0$ a chosen root of $-D$ mod $p$, $b = b_0$ if $b_0$ has the same
@@ -153,46 +155,46 @@ x^2 + b x y + c y^2$ where
 2. $c = (D + b^2) / 4p$.
 
 If $c > p$, then $Q$ is indeed a witness and we can conclude that $\Delta$ has
-type P. This holds automatically for large discriminants. For small
+type $\mathbf{A}$. This holds automatically for large discriminants. For small
 discriminants, this has to be checked explicitly, and witnesses are stored in an
 output database.
 
 The case $p = 2$ has its own test called _Swift's test (a)_.
 
-### Checking a type C2 or C3 discriminant
+### Checking a type $\mathbf{F_2}$ or $\mathbf{F_3}$ discriminant
 
-To avoid repeating ourselves, let $p \in \{ 2, 3 \}$. If $p$ divides the
-conductor of $\Delta$, then $\Delta / p^2$ is a discriminant. We have a chain
+To avoid repeating ourselves, let $p \in \{ 2, 3 \}$. If $p | \mathfrak{f}$,
+then $\Delta / p^2$ is a discriminant. We have a chain
 
 $$ D \to D/p^2 \to D/p^4 \to ... \to D/p^{2k} = D'$$
 
-with $k$ maximal for the property that $p^k$ divides the conductor of $\Delta$
-and $D/p^{2k}$ is large. $D'$ is called the _root_ of $D$.
+with $k$ maximal for the property that $p^k | \mathfrak{f}$ and $D/p^{2k}$ is
+large. $D'$ is called the _root_ of $D$.
 
 If any discriminant in the chain is not FS, then no element preceding it can be
 FS. However, if any element is FS, then all "upstream" elements are checked
 until a non-FS discriminant is found, since no discriminant further up the chain
 can be FS either. This is called _chain climbing_.
 
-That was the simple version. However, in our work, we consider type C2 and C3
-_simultaneously_. In this case, rather than linear chains, we deal with directed
-graphs, where nodes are discriminants and edges look like $D \to D/p^2$ with
-$p
-= 2$ or $p = 3$. Using a simple rule, we can reduce this graph to a spanning
-tree and climb that instead.
+That was the simple version. However, in our work, we consider type
+$\mathbf{F_2}$ and $\mathbf{F_3}$ _simultaneously_. In this case, rather than
+linear chains, we deal with directed graphs, where nodes are discriminants and
+edges look like $D \to D/p^2$ with $p
+= 2$ or $p = 3$. Using a simple rule, we
+can reduce this graph to a spanning tree and climb that instead.
 
 The upshot is that if a large FSD $D$ is discovered, all discriminants
 $2^{2 k}
 3^{2 l} D$ are immediately checked until all branches lead to a non-FS
 discriminant or go beyond the search upper bound.
 
-### Checking a type E discriminant
+### Checking a type $\mathbf{E}$ discriminant
 
 Some discriminants survive all the quick tests above. In this case, an
 exhaustive search over the primitive reduced forms of that discriminant has to
-be performed. If an asymmetric form is found, then $\Delta$ has type E. In this
-case, $D$ along with a witness is stored in an output file. If not, then
-$\Delta$ is FS, and it is stored as well of course 😉
+be performed. If an asymmetric form is found, then $\Delta$ has type
+$\mathbf{E}$. In this case, $D$ along with a witness is stored in an output
+file. If not, then $\Delta$ is FS, and it is stored as well of course 😉
 
 ## Output database
 
@@ -205,20 +207,20 @@ periods per block_.
 
 Each file contains a header and a sequence of records.
 
-| Part    | Size          | Content                                                                             |
-| ------- | ------------- | ----------------------------------------------------------------------------------- |
-| Header  | 17 bytes      | $W$ and $N$ (64 bits each), number of **odd** primes (8 bits) used to define type P |
-| Records | 32 bytes each | $D$ (128 bits), $a$ and $b$ (64 bits each)                                          |
+| Part    | Size          | Content                                                                                        |
+| ------- | ------------- | ---------------------------------------------------------------------------------------------- |
+| Header  | 17 bytes      | $W$ and $N$ (64 bits each), number of **odd** primes (8 bits) used to define type $\mathbf{A}$ |
+| Records | 32 bytes each | $D$ (128 bits), $a$ and $b$ (64 bits each)                                                     |
 
 All integers are unsigned and little-endian, and $D$ is written as its low 64
 bits, then its high 64 bits. The records are in no particular order.
 
-A type E or small type P discriminant $\Delta = -D$ is recorded as $(D, a, b)$.
-The witness is of course $a x^2 + b x y + c y^2$ where $c = (b^2 + D)/4a$. A FS
-$D$ is recorded as $(D, 0, 0)$.
+A type $\mathbf{E}$ or small type $\mathbf{A}$ discriminant $\Delta = -D$ is
+recorded as $(D, a, b)$. The witness is of course $a x^2 + b x y + c y^2$ where
+$c = (b^2 + D)/4a$. A FS $D$ is recorded as $(D, 0, 0)$.
 
-Large type P discriminant are not recorded. Neither are type C2 or C3 ones,
-unless they where reached while tree climbing. This policy is explained in more
-details in the paper. The FS discriminants are also listed in
-`results/fsd-<machine>.txt`, where `<machine>` is some descriptor of the current
-machine, see `orchestrator.py --help`.
+Large type $\mathbf{A}$ discriminants are not recorded. Neither are type
+$\mathbf{F_2}$ or $\mathbf{F_3}$ ones, unless they were reached while tree
+climbing. This policy is explained in more detail in the paper. The FS
+discriminants are also listed in `results/fsd-<machine>.txt`, where `<machine>`
+is some descriptor of the current machine, see `orchestrator.py --help`.

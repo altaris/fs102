@@ -72,9 +72,9 @@ static void write_fs_record(FILE *f, uint128_t d)
 }
 
 /**
- * @brief Decide d with the type P and type E searches, and record the result.
+ * @brief Decide d with the type A and type E searches, and record the result.
  *
- * Records the type P witness if there is one, else the type E witness if there
+ * Records the type A witness if there is one, else the type E witness if there
  * is one, else the FS record (d, 0, 0). Used where d is checked directly rather
  * than through the wheel: for small d, and when climbing a chain.
  *
@@ -83,7 +83,7 @@ static void write_fs_record(FILE *f, uint128_t d)
 static bool check_constructively(FILE *f, uint128_t d)
 {
     Form w;
-    if (has_type_p_witness(d, &w) || has_type_e_witness(d, &w))
+    if (has_type_a_witness(d, &w) || has_type_e_witness(d, &w))
     {
         dataset_write_record(f, d, w.a, w.b);
         return false;
@@ -96,18 +96,20 @@ static bool check_constructively(FILE *f, uint128_t d)
  * @brief Check the values q^2 d, and so on, above the FS value d, up to
  * D_MAX_LIMIT, for the q^2 in CLIMB_SQUARES.
  *
- * The wheels skip the type Cq values, which are not FS as soon as d / q^2 is
- * not: type C2 (d = 0, 12 mod 16), and type Cq for each q^2 wheel factor. So
+ * The wheels skip the type F_q values, which are not FS as soon as d / q^2 is
+ * not: type F_2 (d = 0, 12 mod 16), and type F_3 (d = 0 mod 9) if 9 is a wheel
+ * factor. The other p^2 wheel factors, p >= 5, need no climbing: a type F_+
+ * value above 4 p^4 has a witness (p^2, p m, c) of its own. So
  * when d is FS, the q^2 d have to be checked directly, and so on from each of
  * them that is FS: a value that is not FS ends its branch. A value below
  * FAST_D_MIN is not skipped, so scan_small() checks it directly instead, and
  * climbs from it.
  *
  * To check each value once, a skipped value comes from its parent: its
- * quotient by the largest q^2 of CLIMB_SQUARES such that it has type Cq. So
+ * quotient by the largest q^2 of CLIMB_SQUARES such that it has type F_q. So
  * q^2 d comes from d only if no larger q'^2 of CLIMB_SQUARES divides d
- * (otherwise it comes from q^2 d / q'^2). Since 4d is always type C2, and
- * q^2 d type Cq for odd q, this is the only condition. CLIMB_SQUARES is in
+ * (otherwise it comes from q^2 d / q'^2). Since 4d is always type F_2, and
+ * q^2 d type F_q for odd q, this is the only condition. CLIMB_SQUARES is in
  * decreasing order, so the larger q'^2 are the ones before q^2. The recursion
  * is at most log_4(D_MAX_LIMIT) < 32 deep.
  *
@@ -123,11 +125,8 @@ static void climb_chains(FILE *f, uint128_t d)
         if (i > 0 && d % CLIMB_SQUARES[i - 1] == 0)
             return; // so are the next ones: q^2 d comes from q^2 d / q'^2
         const uint64_t u = CLIMB_SQUARES[i];
-        if (
-            d <= D_MAX_LIMIT / u  // u d <= D_MAX_LIMIT, without overflow
-            && u * d >= FAST_D_MIN
-            && check_constructively(f, u * d)
-        )
+        if (d <= D_MAX_LIMIT / u // u d <= D_MAX_LIMIT, without overflow
+            && u * d >= FAST_D_MIN && check_constructively(f, u * d))
             climb_chains(f, u * d);
     }
 }
@@ -149,8 +148,8 @@ static void scan_small(FILE *f, uint64_t d_start, uint64_t d_end)
 /**
  * @brief Decide a d that survived the wheels and the sieve, and record it.
  *
- * d is known to be a discriminant, not type Cq, and not type P at 2 or at any
- * of PRIMES: searches for a type E witness, and records it, or the FS record
+ * d is known to be a discriminant, not type F_q, and not type A_p for p = 2
+ * or any of PRIMES: searches for a type E witness, and records it, or the FS record
  * if there is none.
  */
 static void check_large(FILE *f, uint128_t d)
@@ -189,8 +188,8 @@ static void check_survivors(FILE *f, uint64_t block, uint64_t r, uint64_t bits)
 /**
  * @brief Scan the large d of the block [base, base + BLOCK_SIZE - 1].
  *
- * Only visits the d that the wheels cannot rule out (any other d has a type P
- * witness at 2 or at a wheel prime, or is type Cq, see make_tables.py). For
+ * Only visits the d that the wheels cannot rule out (any other d has a type A
+ * witness at 2 or at a wheel prime, or is type F_q, see make_tables.py). For
  * each residue r of the combined wheel, the GPU sieves the 64 candidates
  * base + r + k WHEEL_SIZE of the block at once, see sieve_gpu.cu, and the
  * survivors are decided here with check_large(), in the order of the residues

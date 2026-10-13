@@ -11,7 +11,6 @@ from pathlib import Path
 import click
 import numpy as np
 
-# The odd primes of the type P checks, in increasing order
 ODD_PRIMES: list[int] = [
     3,
     5,
@@ -67,133 +66,150 @@ ODD_PRIMES: list[int] = [
     241,
     251,
 ]
+"""
+Primes for P-tests, not necessarily consecutive but in increasing order.
+"""
 
-# The wheels, from outermost to innermost, as lists of factors p^e given as
-# (p, e): 2^4 for the prime 2, and p or p^2 for an odd prime p. A square p^2
-# also rules out the type Cp values, d = 0 mod p^2, which the worker recovers
-# by climbing. Their moduli multiply to the size of the combined wheel, and the
-# innermost list (here 19 * 23 * 29 * 31, 28800 residues, about 230 kB) is
-# meant to stay in L2 cache. The worker sieves BLOCK_N_PERIODS = 64 periods of
-# the combined wheel at once, see sieve_masks(), so the wheel size sets the
-# granularity of the blocks of the orchestrator.
 WHEELS = [
     [(37, 1), (41, 1), (43, 1)],
     [(2, 4), (3, 2), (7, 1), (11, 1)],
     [(5, 1), (13, 1), (17, 1)],
     [(19, 1), (23, 1), (29, 1), (31, 1)],
 ]
+"""
+The 4 wheels, described as a list of (prime, multiplicity) pairs. For example,
+`[(2, 4), (3, 2), (7, 1), (11, 1)]` is the wheel size $2^4 \times 3^2 \times 7
+\times 11 = 11088$.
+"""
 
-# The number of wheel periods the worker sieves at once, one per bit of a
-# 64-bit word
 BLOCK_N_PERIODS = 64
+"""
+Number of wheel periods in an output block. Thus, a block covers all
+discriminants in $[N \times 64 W, (N + 1) \times 64 W - 1]$, where $N$ is the
+block index. This also defines the number of bits in the sieving masks, see
+`sieve_masks`.
+"""
 
 
-def nonzero_squares(modulus: int) -> set[int]:
-    """Return the nonzero squares mod modulus.
+def nonzero_squares(m: int) -> set[int]:
+    """Return the set of nonzero squares modulo `m`.
 
     Args:
-        modulus: The modulus, at least 2.
-
-    Returns:
-        The x^2 mod modulus for x in [1, modulus), without 0.
+        m: The modulus, at least 2.
 
     Examples:
         >>> nonzero_squares(7)
         {1, 2, 4}
 
-        Mod 9, 3^2 = 6^2 = 0 is left out:
+        Modulo 9, $3^2 = 6^2 = 0$, and so they are left out:
 
         >>> nonzero_squares(9)
         {1, 4, 7}
 
     """
-    return {x * x % modulus for x in range(1, modulus)} - {0}
+    return {x * x % m for x in range(1, m)} - {0}
 
 
-def square_roots(p: int) -> list[list[int]]:
-    """Return the square roots of -r mod p, for each r in [0, p).
+def square_roots(m: int) -> list[list[int]]:
+    """Return the square roots of $-r$ mod $m$, for each $r$ in $[0, m)$.
 
     Args:
-        p: An odd prime.
+        m: An odd prime.
 
     Returns:
-        A list whose r-th element is the list of the b in [0, p) with
-        b^2 + r = 0 mod p, in increasing order: [0] for r = 0, two roots if
-        -r is a nonzero square mod p, and none otherwise.
+        A list whose r-th element is the list of the $b$ 's in $[0, m)$ with
+        $b^2 + r = 0$ mod $m$, in increasing order. If $r = 0$, the
+        corresponding entry is simply `[0]`. If $-r$ is not a square, the
+        corresponding entry is an empty list.
 
     Examples:
-        Mod 5, -1 = 4 = 2^2 = 3^2 and -4 = 1 = 1^2 = 4^2, while -2 = 3 and
-        -3 = 2 are not squares:
+        Modulo $5$, we have $1 = 1^2 = 4^2$ and $4 = 2^2 = 3^2$, whereas
+        $2$ and $3$ are not squares. Thus,
 
         >>> square_roots(5)
         [[0], [2, 3], [], [], [1, 4]]
 
     """
-    roots: list[list[int]] = [[] for _ in range(p)]
-    for b in range(p):
-        roots[-b * b % p].append(b)
+    roots: list[list[int]] = [[] for _ in range(m)]
+    for b in range(m):
+        roots[-b * b % m].append(b)
     return roots
 
 
-def factor_residues(p: int, e: int) -> list[int]:
-    """Return the residues mod the wheel factor p^e that it keeps.
+def suspicious_residues_pe(p: int, e: int) -> list[int]:
+    r"""Return the "suspicious" discriminant residues mod $p^e$.
 
-    These are the residues r such that the factor does not rule out the
-    d = r mod p^e, i.e.:
+    A suspicious discriminant residue mod $p^e$ is one that a large $D$
+    (at least FAST_D_MIN) can have without being ruled out as non-FS by type
+    $\mathbf{A_p}$, nor by type $\mathbf{F_p}$ ($\mathbf{F_2}$, $\mathbf{F_3}$,
+    or $\mathbf{F_+}$ for $p \geq 5$). The smaller $D$ are all checked by
+    `scan_small` in `worker.c` instead. The suspicious residues $r$ are:
 
-    - for 2^4, r = 0, 3 mod 4 (valid discriminant), but r not 0, 12 mod 16
-      (type C2: r / 4 is a discriminant) nor 7 mod 8 (type P at 2, see
-      has_type_p_witness() in forms.c), i.e. r in {3, 4, 8, 11};
-    - for p or p^2, -r a zero or non-square mod p, and for p^2, r not 0 mod
-      p^2 (type Cp: r / p^2 is a discriminant).
+    - For $2^4$,
+        - $r = 0$ or $3$ mod $4$ (valid discriminant),
+        - ... but $r$ not $0$ or $12$ mod $16$ (type $\mathbf{F_2}$)
+        - ... nor $7$ mod $8$ (type $\mathbf{A_2}$, see `has_type_a_witness` in
+          `forms.c`)
+        so what's left is $\{ 3, 4, 8, 11 \}$;
+    - For $p^1$ or $p^2$ with $p$ odd, $-r$ is zero or a non-square mod $p$
+      (otherwise type $\mathbf{A_p}$, since $c > p$ for large $D$);
+    - For $p^2$, also $r$ not $0$ mod $p^2$: for $p = 3$, type $\mathbf{F_3}$,
+      not FS if $D / 9$ is not, which the worker settles by climbing (see
+      `CLIMB_SQUARES`); for $p \geq 5$, never FS once $D > 4 p^4$, since
+      $(p^2, p m, (m^2 + D / p^2) / 4)$ is then a witness for a suitable $m$
+      (see the type $\mathbf{F_+}$ lemma of the paper), so no climbing.
+
+    Real sus if you ask me.
 
     Args:
-        p: 2, or an odd prime.
-        e: 4 for p = 2, and 1 or 2 otherwise.
+        p: a prime.
+        e: Must be $4$ for $p = 2$, otherwise $1$ or $2$.
 
     Returns:
         The kept residues, in increasing order.
 
     Examples:
-        >>> factor_residues(2, 4)
+        >>> suspicious_residues_pe(2, 4)
         [3, 4, 8, 11]
 
-        Mod 5, -1 = 4 and -4 = 1 are nonzero squares, so 5 rules out the d = 1
-        and d = 4 mod 5:
+        Modulo $5$, $-1 = 4$ and $-4 = 1$ are nonzero squares, so $1$ and $4$
+        are excluded:
 
-        >>> factor_residues(5, 1)
+        >>> suspicious_residues_pe(5, 1)
         [0, 2, 3]
 
-        Mod 3, -2 = 1 is a nonzero square, so 3 rules out the d = 2 mod 3,
-        i.e. 2, 5 and 8 mod 9, and 9 also rules out 0 mod 9 (type C3):
+        Modulo $3$, $-2 = 1$ is a nonzero square, so $p = 3$ excludes $\{ 2, 5,
+        8 \}$ mod $9$, and $9$ also excludes $0$ (type $\mathbf{F_3}$):
 
-        >>> factor_residues(3, 2)
+        >>> suspicious_residues_pe(3, 2)
         [1, 3, 4, 6, 7]
 
     """
     if p == 2:
         return [3, 4, 8, 11]
-    squares = nonzero_squares(p)
-    kept = [r for r in range(p**e) if -r % p not in squares]
+    sus_af = [r for r in range(p**e) if -r % p not in nonzero_squares(p)]
     if e == 2:
-        kept.remove(0)
-    return kept
+        sus_af.remove(0)
+    return sus_af
 
 
-def wheel_residues(wheel: list[tuple[int, int]]) -> tuple[int, list[int]]:
-    """Return the modulus of a wheel and its kept residues.
+def suspicious_residues_w(
+    wheel: list[tuple[int, int]],
+) -> tuple[int, list[int]]:
+    """Return the "suspicious" discriminant residues mod the wheel.
 
     The modulus is the product of the factors of the wheel, and the kept
-    residues are those that each factor keeps, combined with the Chinese
-    remainder theorem one factor at a time.
+    residues are those that each factor keeps (see suspicious_residues_pe()),
+    combined with the Chinese remainder theorem one factor at a time.
 
     Args:
         wheel: The factors of the wheel, as (p, e) pairs for p^e, see
-            factor_residues(). Their primes are distinct.
+            suspicious_residues_pe(). Their primes are distinct.
 
     Returns:
         The modulus M, and the residues r mod M that each factor p^e keeps,
-        i.e. such that r mod p^e is in factor_residues(p, e), in increasing
+        i.e. such that r mod p^e is in suspicious_residues_pe(p, e), in
+        increasing
         order.
 
     Examples:
@@ -201,13 +217,13 @@ def wheel_residues(wheel: list[tuple[int, int]]) -> tuple[int, list[int]]:
         3 * 5 keeps the 2 * 3 residues mod 15 with these residues, e.g.
         13 = 1 mod 3 and 13 = 3 mod 5:
 
-        >>> wheel_residues([(3, 1), (5, 1)])
+        >>> suspicious_residues_w([(3, 1), (5, 1)])
         (15, [0, 3, 7, 10, 12, 13])
 
     """
     modulus, residues = 1, [0]
     for p, e in wheel:
-        m, kept = p**e, factor_residues(p, e)
+        m, kept = p**e, suspicious_residues_pe(p, e)
         # The x mod modulus * m with x = r mod modulus and x = s mod m
         inverse = pow(modulus, -1, m)
         residues = [
@@ -232,11 +248,11 @@ def wheel_terms(
 
     Args:
         wheels: The wheels, from outermost to innermost, each a list of (p, e)
-            factors as in wheel_residues(). Their primes are distinct.
+            factors as in suspicious_residues_w(). Their primes are distinct.
 
     Returns:
         The size W, and for each wheel, its terms r_i e_i mod W, in the order
-        of the kept residues r_i of wheel_residues().
+        of the kept residues r_i of suspicious_residues_w().
 
     Examples:
         For the wheels 16 and 5, W = 80, e_0 = 65 (= 1 mod 16, 0 mod 5) and
@@ -252,7 +268,7 @@ def wheel_terms(
         indeed 43 = 11 mod 16 and 43 = 3 mod 5.
 
     """
-    moduli_residues = [wheel_residues(w) for w in wheels]
+    moduli_residues = [suspicious_residues_w(w) for w in wheels]
     size = prod(m for m, _ in moduli_residues)
     terms = []
     for m, residues in moduli_residues:
@@ -282,7 +298,7 @@ def sieve_masks(p: int, wheel_size: int) -> list[int]:
         is set iff -(i + k W) is not a nonzero square mod p.
 
     Examples:
-        Mod 5, -1 = 4 and -4 = 1 are the nonzero squares, so 5 rules out the
+        Modulo 5, -1 = 4 and -4 = 1 are the nonzero squares, so 5 rules out the
         d = 1, 4 mod 5. With W = 16 = 1 mod 5, the candidates of d = 0 mod 5
         are k mod 5, so 5 rules out k = 1, 4, 6, 9, ...: the lowest 10 bits of
         the mask, from k = 9 down to k = 0, are
@@ -343,7 +359,7 @@ def header(
     """Return the contents of tables.h.
 
     Args:
-        primes: The odd primes of the type P checks, in increasing order.
+        primes: The odd primes of the type A checks, in increasing order.
         wheels: The wheels, from outermost to innermost, as in wheel_terms().
             Their odd primes must be the smallest ones of primes, since the
             worker checks the others, PRIMES[N_WHEEL_PRIMES ..], one d at a
@@ -356,9 +372,10 @@ def header(
 
     Raises:
         click.ClickException: If a wheel factor is not 2^4, p or p^2 for an
-            odd prime p, if the wheel primes are not 2 and the smallest of
-            primes, each once, or if the wheel size is too large for the
-            64-bit arithmetic of the worker.
+            odd prime p, with 4 p^4 < FAST_D_MIN for p^2 and p >= 5, if the
+            wheel primes are not 2 and the smallest of primes, each once, or if
+            the wheel size is too large for the 64-bit arithmetic of the
+            worker.
 
     """
     max_prime = max(primes)
@@ -366,6 +383,10 @@ def header(
     for p, e in factors:
         if (p, e) != (2, 4) and (p == 2 or e not in (1, 2)):
             msg = f"Wheel factor {p}^{e} is not 2^4, nor p or p^2 for odd p"
+            raise click.ClickException(msg)
+        # Type F_+ (p^2, p >= 5) needs D > 4 p^4 for its witness: FAST_D_MIN
+        if p >= 5 and e == 2 and 4 * p**4 >= 4 * max_prime**2 + 1:
+            msg = f"Wheel factor {p}^2 needs 4 * {p}^4 below FAST_D_MIN"
             raise click.ClickException(msg)
     wheel_primes = sorted(p for p, _ in factors)
     n_wheel_primes = len(wheel_primes) - 1  # the odd ones
@@ -375,9 +396,10 @@ def header(
             f"not the primes {wheel_primes}"
         )
         raise click.ClickException(msg)
-    # The squares the worker climbs by: 4 (type C2), and the p^2 of the wheels
+    # The squares the worker climbs by: 4 (type F_2), and 9 (type F_3) if 3^2
+    # is a wheel factor. A type F_+ value (p >= 5) is never FS: no climbing
     climb_squares = sorted(
-        [4] + [p * p for p, e in factors if p != 2 and e == 2],
+        [4] + [9 for p, e in factors if (p, e) == (3, 2)],
         reverse=True,
     )
     wheel_size = int(tables["wheel_size"])
@@ -437,7 +459,7 @@ def header(
 #include <stdint.h>
 
 /**
- * The N_PRIMES primes of the type P checks, in increasing order.
+ * The N_PRIMES primes of the type A checks, in increasing order.
  */
 #define N_PRIMES {len(primes)}
 #define MAX_PRIME {max_prime}
@@ -455,9 +477,10 @@ static const uint8_t N_ROOTS[N_PRIMES][MAX_PRIME] = {{{n_roots_body}}};
  * Wheels, from outermost to innermost, over 16 and the N_WHEEL_PRIMES smallest
  * odd primes p, as factors p or p^2, with pairwise coprime moduli. Their
  * product is WHEEL_SIZE, a wheel that is never stored: its kept residues are
- * the k in [0, WHEEL_SIZE) with k = 0, 3 mod 4, k not 0, 12 mod 16 (type C2),
- * k not 7 mod 8 (type P at 2), -k a zero or non-square mod each wheel prime,
- * and k not 0 mod each p^2 factor (type Cp)
+ * the k in [0, WHEEL_SIZE) with k = 0, 3 mod 4, k not 0, 12 mod 16 (type F_2),
+ * k not 7 mod 8 (type A_2), -k a zero or non-square mod each wheel prime,
+ * and k not 0 mod each p^2 factor (type F_p, F_+ for p >= 5: never FS above
+ * 4 p^4)
  * ({kept_percent:.3f}% of d kept, {n_tuples} residues). By the Chinese
  * remainder theorem, they are the sums WHEEL_TERMS_0[i_0] + WHEEL_TERMS_1[i_1]
  * + ... mod WHEEL_SIZE, over all the tuples (i_0, i_1, ...): each wheel term
@@ -477,8 +500,8 @@ static const uint8_t N_ROOTS[N_PRIMES][MAX_PRIME] = {{{n_roots_body}}};
  * k-th one. For the sieve primes, PRIMES[N_WHEEL_PRIMES ..], bit k of
  * SIEVE_MASKS[j][i] is set iff -(i + k WHEEL_SIZE) is not a nonzero square
  * mod p = PRIMES[N_WHEEL_PRIMES + j], for i in [0, p): ANDing the word with
- * SIEVE_MASKS[j][d % p] clears the bits of the candidates p rules out (type P
- * at p, for d >= FAST_D_MIN).
+ * SIEVE_MASKS[j][d % p] clears the bits of the candidates p rules out (type
+ * A_p, for d >= FAST_D_MIN).
  */
 #define BLOCK_N_PERIODS {BLOCK_N_PERIODS}
 #define BLOCK_SIZE ((unsigned __int128)BLOCK_N_PERIODS * WHEEL_SIZE)
@@ -487,15 +510,15 @@ static const uint64_t SIEVE_MASKS[N_SIEVE_PRIMES][MAX_PRIME] =
     {{{sieve_body}}};
 
 /**
- * The squares q^2 of the types Cq the wheels rule out, in decreasing order: 4
- * for type C2 (d = 0, 12 mod 16), and the squares among the wheel factors.
+ * The squares q^2 of the types F_q the wheels rule out, in decreasing order: 4
+ * for type F_2 (d = 0, 12 mod 16), and the squares among the wheel factors.
  * They are the values climb_chains() climbs by, see worker.c.
  */
 #define N_CLIMB_SQUARES {len(climb_squares)}
 static const uint64_t CLIMB_SQUARES[N_CLIMB_SQUARES] = {{{climb_body}}};
 
 /**
- * For d > 4p^2, the type P check at p reduces to "is -d a nonzero square
+ * For d > 4p^2, the type A_p check reduces to "is -d a nonzero square
  * mod p": with b a root, parity-matched to d, the form (p, b, (b^2 + d) / 4p)
  * has c > p since d > 4p^2, so it is a witness iff 0 < |b| < p, i.e. iff p
  * does not divide d (otherwise b = 0 or |b| = p). Above FAST_D_MIN this holds
@@ -515,7 +538,7 @@ def npz_tables(
     arguments.
 
     Args:
-        primes: The odd primes of the type P checks, in increasing order.
+        primes: The odd primes of the type A checks, in increasing order.
         wheels: The wheels, from outermost to innermost, as in wheel_terms().
 
     Returns:

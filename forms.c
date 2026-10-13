@@ -41,19 +41,19 @@ int forms_n_primes(void)
 }
 
 /**
- * The type P witness at 2 is (2, 1, (d + 1) / 8), for d = 7 mod 8 and d > 15
+ * The type A_2 witness is (2, 1, (d + 1) / 8), for d = 7 mod 8 and d > 15
  * (Swift's test (a)): then 8 divides d + 1, c = (d + 1) / 8 > 2 and b = 1, so
  * it is reduced and primitive.
  *
- * The type P witness at an odd p is (p, |b|, c) with b^2 = -d mod p, b in
+ * The type A_p witness at an odd p is (p, |b|, c) with b^2 = -d mod p, b in
  * (-p, p) with the parity of d, and c = (b^2 + d) / 4p, provided that
  * 0 < |b| < p < c. It is then reduced, and primitive since p is prime and does
  * not divide b. Both roots of -d mod p give the same |b|.
  *
- * For d >= FAST_D_MIN, c > p always holds, so d is type P iff d = 7 mod 8 or
+ * For d >= FAST_D_MIN, c > p always holds, so d is type A iff d = 7 mod 8 or
  * -d is a nonzero square mod some prime of PRIMES.
  */
-bool has_type_p_witness(uint128_t d, Form *w)
+bool has_type_a_witness(uint128_t d, Form *w)
 {
     if (d % 8 == 7 && d > 15)
     {
