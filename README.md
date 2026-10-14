@@ -82,13 +82,12 @@ out/viewer OUTPUT_FILE
 which will give something that looks like this:
 
 ```
-Wheel modulus : 313986271960080720
-Odd primes    : 53
-Block size    : 20095121405445166080
-Block index   : 130
-Lower bound   : 2612365782707871590400
-Upper bound   : 2632460904113316756479
-
+# Wheel modulus : 313986271960080720
+# Odd primes    : 53
+# Block size    : 20095121405445166080
+# Block index   : 130
+# Lower bound   : 2612365782707871590400
+# Upper bound   : 2632460904113316756479
 2614050564704503636420 (277, 132, 2359251412188180193)
 2618834542949501856532 (257, 214, 2547504419211577726)
 2616790995005133539803 (263, 193, 2487443911601838001)
@@ -98,19 +97,17 @@ Upper bound   : 2632460904113316756479
 2620424843276225453812 (269, 182, 2435339073676789486)
 2615355188616770369400 (25, 20, 26153551886167703698)
 2615648381251470330472 (257, 22, 2544405040127889427)
-
 ...
-
 2623627091109221630563 (269, 163, 2438315140436079607)
 2613778056365041128292 (257, 72, 2542585657942647017)
 2617321847229501481155 (269, 177, 2432455248354555309)
-
-Number of records: 1904
+# Number of records: 1904
 ```
 
 Each record `D (a, b, c)` stands for the form $a x^2 + b x y + c y^2$ of a
 non-FS discriminant $-D$. FSDs are also recorded, and the corresponding lines
-look like `D FS` (literal "FS").
+look like `D FS` (literal "FS"). Every other line starts with `#`, so that the
+records can be extracted with e.g. `grep -v '^#'`.
 
 ## Theory
 

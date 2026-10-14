@@ -52,15 +52,15 @@ static void print_record(uint128_t d, uint64_t a, uint64_t b)
 /**
  * @brief Show the header of a dataset file, its records, and their number.
  *
- * For example
+ * Every line that is not a record starts with "#", so that tools can skip
+ * them, e.g. grep -v '^#'. For example
  *
- *      Wheel modulus : 313986271960080720
- *      Odd primes    : 53
- *      Block size    : 20095121405445166080
- *      Block index   : 130
- *      Lower bound   : 2612365782707871590400
- *      Upper bound   : 2632460904113316756479
- *
+ *      # Wheel modulus : 313986271960080720
+ *      # Odd primes    : 53
+ *      # Block size    : 20095121405445166080
+ *      # Block index   : 130
+ *      # Lower bound   : 2612365782707871590400
+ *      # Upper bound   : 2632460904113316756479
  *      2614050564704503636420 (277, 132, 2359251412188180193)
  *      2618834542949501856532 (257, 214, 2547504419211577726)
  *      2616790995005133539803 (263, 193, 2487443911601838001)
@@ -70,14 +70,11 @@ static void print_record(uint128_t d, uint64_t a, uint64_t b)
  *      2620424843276225453812 (269, 182, 2435339073676789486)
  *      2615355188616770369400 (25, 20, 26153551886167703698)
  *      2615648381251470330472 (257, 22, 2544405040127889427)
- *
  *      ...
- *
  *      2623627091109221630563 (269, 163, 2438315140436079607)
  *      2613778056365041128292 (257, 72, 2542585657942647017)
  *      2617321847229501481155 (269, 177, 2432455248354555309)
- *
- *      Number of records: 1904
+ *      # Number of records: 1904
  *
  */
 int main(int argc, char *argv[])
@@ -113,18 +110,18 @@ int main(int argc, char *argv[])
     }
     const uint128_t block_size = (uint128_t)BLOCK_N_PERIODS * wheel_modulus;
 
-    printf("Wheel modulus : %" PRIu64 "\n", wheel_modulus);
-    printf("Odd primes    : %d\n", n_primes);
-    printf("Block size    : ");
+    printf("# Wheel modulus : %" PRIu64 "\n", wheel_modulus);
+    printf("# Odd primes    : %d\n", n_primes);
+    printf("# Block size    : ");
     print_uint128(block_size);
     printf("\n");
-    printf("Block index   : %" PRIu64 "\n", block);
-    printf("Lower bound   : ");
+    printf("# Block index   : %" PRIu64 "\n", block);
+    printf("# Lower bound   : ");
     print_uint128(block * block_size);
     printf("\n");
-    printf("Upper bound   : ");
+    printf("# Upper bound   : ");
     print_uint128((block + 1) * block_size - 1);
-    printf("\n\n");
+    printf("\n");
 
     uint64_t n_records = 0;
     uint128_t d;
@@ -140,6 +137,6 @@ int main(int argc, char *argv[])
     }
     fclose(f);
 
-    printf("\nNumber of records: %" PRIu64 "\n", n_records);
+    printf("# Number of records: %" PRIu64 "\n", n_records);
     return 0;
 }
