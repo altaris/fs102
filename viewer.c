@@ -7,7 +7,9 @@
 #include "tables.h"
 
 /**
- * @brief Print x in decimal: printf has no 128-bit conversion.
+ * @brief Print x in decimal
+ *
+ * printf does not support uint128_t...
  */
 static void print_uint128(uint128_t x)
 {
@@ -25,6 +27,14 @@ static void print_uint128(uint128_t x)
 /**
  * @brief Print a record: d and its witness (a, b, c) with c = (b^2 + d) / 4a,
  *        or d and FS for an FS record (d, 0, 0).
+ *
+ * For example
+ *
+ *      2616790995005133539803 (263, 193, 2487443911601838001)
+ *
+ * or
+ *
+ *      3 FS
  */
 static void print_record(uint128_t d, uint64_t a, uint64_t b)
 {
@@ -42,8 +52,33 @@ static void print_record(uint128_t d, uint64_t a, uint64_t b)
 /**
  * @brief Show the header of a dataset file, its records, and their number.
  *
- * The records are read up to the end of the file, or up to the trailer of
- * older files.
+ * For example
+ *
+ *      Wheel modulus : 313986271960080720
+ *      Odd primes    : 53
+ *      Block size    : 20095121405445166080
+ *      Block index   : 130
+ *      Lower bound   : 2612365782707871590400
+ *      Upper bound   : 2632460904113316756479
+ *
+ *      2614050564704503636420 (277, 132, 2359251412188180193)
+ *      2618834542949501856532 (257, 214, 2547504419211577726)
+ *      2616790995005133539803 (263, 193, 2487443911601838001)
+ *      2617180678828627055508 (257, 200, 2545895601973372661)
+ *      2629071487490119420728 (263, 54, 2499117383545740897)
+ *      2626521156112178838027 (269, 87, 2441004791925816771)
+ *      2620424843276225453812 (269, 182, 2435339073676789486)
+ *      2615355188616770369400 (25, 20, 26153551886167703698)
+ *      2615648381251470330472 (257, 22, 2544405040127889427)
+ *
+ *      ...
+ *
+ *      2623627091109221630563 (269, 163, 2438315140436079607)
+ *      2613778056365041128292 (257, 72, 2542585657942647017)
+ *      2617321847229501481155 (269, 177, 2432455248354555309)
+ *
+ *      Number of records: 1904
+ *
  */
 int main(int argc, char *argv[])
 {
@@ -52,6 +87,7 @@ int main(int argc, char *argv[])
         fprintf(stderr, "Usage: %s <block.bin>\n", argv[0]);
         return 1;
     }
+
     FILE *f = fopen(argv[1], "rb");
     if (f == NULL)
     {
@@ -63,7 +99,7 @@ int main(int argc, char *argv[])
     int n_primes;
     if (!dataset_read_header(f, &wheel_modulus, &block, &n_primes))
     {
-        fprintf(stderr, "%s: no header\n", argv[1]);
+        fprintf(stderr, "%s: error reading header\n", argv[1]);
         return 1;
     }
 
@@ -95,7 +131,7 @@ int main(int argc, char *argv[])
     uint64_t a, b;
     while (dataset_read_record(f, &d, &a, &b))
     {
-        // Backwards compatibility: some block files have a all-1's trailer at
+        // Backwards compatibility: some block files have an all-1's trailer at
         // the end of the file
         if (d == ~(uint128_t)0 && a == UINT64_MAX && b == UINT64_MAX)
             break;
