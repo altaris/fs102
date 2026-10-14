@@ -36,11 +36,11 @@ extern "C"
      *        MAX_PRIME masks.
      * @param r_low The bit 0 of the residues r < r_low is cleared (block 0
      *        leaves the small d to scan_small()).
-     * @param count Set to the number of survivors.
+     * @param n_survivors Set to the number of survivors.
      * @return The residues with bits left after the sieve, sorted by order,
      *         to be freed by the caller.
      */
-    Survivor *gpu_sieve_block(const uint64_t *masks, uint64_t r_low, size_t *count);
+    Survivor *sieve_block(const uint64_t *masks, uint64_t r_low, size_t *n_survivors);
 
 #ifdef __cplusplus
 }

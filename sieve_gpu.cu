@@ -134,7 +134,7 @@ static int compare_order(const void *a, const void *b)
     return (x > y) - (x < y);
 }
 
-extern "C" Survivor *gpu_sieve_block(const uint64_t *masks, uint64_t r_low, size_t *count)
+extern "C" Survivor *sieve_block(const uint64_t *masks, uint64_t r_low, size_t *n_survivors)
 {
     // The constants of the sieve primes
     int primes[N_SIEVE_PRIMES], wheel_modulus_mod[N_SIEVE_PRIMES];
@@ -179,7 +179,7 @@ extern "C" Survivor *gpu_sieve_block(const uint64_t *masks, uint64_t r_low, size
     Survivor *survivors = (Survivor *)malloc(n * sizeof(Survivor) + 1);
     if (survivors == NULL)
     {
-        perror("gpu_sieve_block");
+        perror("sieve_block");
         exit(1);
     }
     CHECK(cudaMemcpy(survivors, gpu_survivors, n * sizeof(Survivor), cudaMemcpyDeviceToHost));
@@ -193,6 +193,6 @@ extern "C" Survivor *gpu_sieve_block(const uint64_t *masks, uint64_t r_low, size
     cudaFree(gpu_masks);
     cudaFree(gpu_survivors);
     cudaFree(gpu_count);
-    *count = n;
+    *n_survivors = n;
     return survivors;
 }

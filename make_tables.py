@@ -438,6 +438,8 @@ static const uint8_t N_ROOTS[N_PRIMES][MAX_PRIME] = {{{n_roots_body}}};
 
 #define BLOCK_N_PERIODS {BLOCK_N_PERIODS}
 #define BLOCK_SIZE ((unsigned __int128)BLOCK_N_PERIODS * WHEEL_MODULUS)
+// The last block that ends at or below D_MAX, defined in forms.h
+#define BLOCK_INDEX_MAX ((uint64_t)((D_MAX + 1) / BLOCK_SIZE - 1))
 #define N_SIEVE_PRIMES (N_PRIMES - N_WHEEL_PRIMES)
 static const uint64_t SIEVE_MASKS[N_SIEVE_PRIMES][MAX_PRIME] =
     {{{sieve_body}}};
