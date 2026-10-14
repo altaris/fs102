@@ -24,22 +24,11 @@
 
 #include "forms.h"
 
-void dataset_write_header(FILE *f, uint64_t wheel_modulus, uint64_t block, int n_primes);
-void dataset_write_record(FILE *f, uint128_t d, uint64_t a, uint64_t b);
-
-/**
- * @brief Read a header, as written by dataset_write_header().
- *
- * @return true, or false if the file ends before.
- */
+// The read functions return false if the file ends before a full header or
+// record.
 bool dataset_read_header(FILE *f, uint64_t *wheel_modulus, uint64_t *block, int *n_primes);
-
-/**
- * @brief Read a record, as written by dataset_write_record(): the trailer of
- *        older files reads as the record (2^128 - 1, 2^64 - 1, 2^64 - 1).
- *
- * @return true, or false if the file ends before.
- */
+void dataset_write_header(FILE *f, uint64_t wheel_modulus, uint64_t block, int n_primes);
 bool dataset_read_record(FILE *f, uint128_t *d, uint64_t *a, uint64_t *b);
+void dataset_write_record(FILE *f, uint128_t d, uint64_t a, uint64_t b);
 
 #endif

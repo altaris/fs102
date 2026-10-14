@@ -1,33 +1,7 @@
 #include "dataset.h"
 
 /**
- * @brief Write the n_bytes low bytes of x, little-endian.
- */
-static void write_uint(FILE *f, uint64_t x, int n_bytes)
-{
-    for (int i = 0; i < n_bytes; ++i)
-        fputc((int)((x >> (8 * i)) & 0xFF), f);
-}
-
-void dataset_write_header(FILE *f, uint64_t wheel_modulus, uint64_t block, int n_primes)
-{
-    write_uint(f, wheel_modulus, 8);
-    write_uint(f, block, 8);
-    write_uint(f, (uint64_t)n_primes, 1);
-}
-
-void dataset_write_record(FILE *f, uint128_t d, uint64_t a, uint64_t b)
-{
-    write_uint(f, (uint64_t)d, 8); // low half first: little-endian
-    write_uint(f, (uint64_t)(d >> 64), 8);
-    write_uint(f, a, 8);
-    write_uint(f, b, 8);
-}
-
-/**
  * @brief Read n_bytes bytes into x, little-endian.
- *
- * @return true, or false if the file ends before.
  */
 static bool read_uint(FILE *f, uint64_t *x, int n_bytes)
 {
@@ -42,6 +16,15 @@ static bool read_uint(FILE *f, uint64_t *x, int n_bytes)
     return true;
 }
 
+/**
+ * @brief Write the n_bytes least significant bytes of x, little-endian.
+ */
+static void write_uint(FILE *f, uint64_t x, int n_bytes)
+{
+    for (int i = 0; i < n_bytes; ++i)
+        fputc((int)((x >> (8 * i)) & 0xFF), f);
+}
+
 bool dataset_read_header(FILE *f, uint64_t *wheel_modulus, uint64_t *block, int *n_primes)
 {
     uint64_t n;
@@ -51,6 +34,13 @@ bool dataset_read_header(FILE *f, uint64_t *wheel_modulus, uint64_t *block, int 
     return true;
 }
 
+void dataset_write_header(FILE *f, uint64_t wheel_modulus, uint64_t block, int n_primes)
+{
+    write_uint(f, wheel_modulus, 8);
+    write_uint(f, block, 8);
+    write_uint(f, (uint64_t)n_primes, 1);
+}
+
 bool dataset_read_record(FILE *f, uint128_t *d, uint64_t *a, uint64_t *b)
 {
     uint64_t low, high;
@@ -58,4 +48,12 @@ bool dataset_read_record(FILE *f, uint128_t *d, uint64_t *a, uint64_t *b)
         return false;
     *d = (uint128_t)high << 64 | low;
     return true;
+}
+
+void dataset_write_record(FILE *f, uint128_t d, uint64_t a, uint64_t b)
+{
+    write_uint(f, (uint64_t)d, 8);         // least significant half, little-endian
+    write_uint(f, (uint64_t)(d >> 64), 8); // most significant half
+    write_uint(f, a, 8);
+    write_uint(f, b, 8);
 }
