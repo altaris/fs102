@@ -5,18 +5,18 @@
 #include <stdint.h>
 
 /**
- * Discriminant magnitudes beyond 64 bits. A GCC/Clang extension, not C99.
+ * Warning: GCC/Clang extension, not C99.
  */
 typedef unsigned __int128 uint128_t;
 
 /**
- * Largest supported discriminant magnitude d, 10^33, used for bounds checks.
+ * 1e33, the largest supported discriminant magnitude.
  */
 #define D_MAX ((uint128_t)UINT64_C(1000000000000000000) * UINT64_C(1000000000000000))
 
 /**
- * A binary quadratic form ax^2 + bxy + cy^2, with a, b > 0. c can exceed 64
- * bits when d does.
+ * Represents a binary quadratic form ax^2 + bxy + cy^2, with a potentially very
+ * large c (128 bits), but relatively small a and b (64 bits).
  */
 typedef struct
 {
@@ -25,19 +25,14 @@ typedef struct
 } Form;
 
 /**
- * @brief Number of primes in P, i.e. N_PRIMES of the tables this was built
- *        with.
- */
-int forms_n_primes(void);
-
-/**
  * @brief Type A witness of d, at 2 or else at the first prime of PRIMES that
  *        gives one.
  *
- * Valid for every d, unlike the wheels and the sieve of the worker, which
- * need d >= LARGE_D_MIN and return no witness.
+ * Valid for every d, unlike the wheels and the sieveing method, which need d >=
+ * LARGE_D_MIN and are not constructive.
  *
- * @param w Set to the witness, if any.
+ * @param d At most D_MAX
+ * @param w Set to the witness, if any is found.
  * @return true iff d is type A.
  */
 bool has_type_a_witness(uint128_t d, Form *w);
@@ -46,9 +41,9 @@ bool has_type_a_witness(uint128_t d, Form *w);
  * @brief Witness of a d without a type A witness, by exhaustive search.
  *
  * @param d At most D_MAX.
- * @param w Set to the first witness found, if any.
- * @return true if a witness was found, i.e. d is not FS; false if d is
- *         proven FS.
+ * @param w Set to the witness, if any is found.
+ * @return true if a witness was found (d is NOT FS), false otherwise (so d IS
+ *         FS).
  */
 bool has_type_e_witness(uint128_t d, Form *w);
 

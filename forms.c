@@ -35,15 +35,9 @@ static inline uint64_t gcd_3(uint64_t a, uint64_t b, uint128_t c)
     return gcd_2(g, (uint64_t)(c % g));
 }
 
-int forms_n_primes(void)
-{
-    return N_PRIMES;
-}
-
 /**
  * The type A_2 witness is (2, 1, (d + 1) / 8), for d = 7 mod 8 and d > 15
- * (Swift's test (a)): then 8 divides d + 1, c = (d + 1) / 8 > 2 and b = 1, so
- * it is reduced and primitive.
+ * (Swift's test (a)).
  *
  * The type A_p witness at an odd p is (p, |b|, c) with b^2 = -d mod p, b in
  * (-p, p) with the parity of d, and c = (b^2 + d) / 4p, provided that
@@ -55,24 +49,27 @@ int forms_n_primes(void)
  */
 bool has_type_a_witness(uint128_t d, Form *w)
 {
-    if (d % 8 == 7 && d > 15)
+    if (d % 8 == 7 && d > 15) // Swift's test (a)
     {
         w->a = 2;
         w->b = 1;
         w->c = (d + 1) / 8;
         return true;
     }
+
     for (int i = 0; i < N_PRIMES; ++i)
     {
         uint64_t p = PRIMES[i];
         int r = (int)(d % p);
+
         if (r == 0 || N_ROOTS[i][r] == 0) // b would be 0 mod p, or no root
             continue;
+
         uint64_t abs_b = ROOTS[i][r][0];
-        if (((abs_b ^ (uint64_t)d) & 1) != 0) // b and d don't have same parity: b -= p
+        if (((abs_b ^ (uint64_t)d) & 1) != 0) // b and d don't have same parity
             abs_b = p - abs_b;
         uint128_t c = (abs_b * abs_b + d) / (4 * p);
-        if (c > p)
+        if (c > p) // d has type A_p
         {
             w->a = p;
             w->b = abs_b;
@@ -84,25 +81,23 @@ bool has_type_a_witness(uint128_t d, Form *w)
 }
 
 /**
- * Exhaustively searches reduced forms with 3a^2 < d for a primitive
- * asymmetric one.
+ * Exhaustive search for a witness (type E or FS discriminants)
  */
 bool has_type_e_witness(uint128_t d, Form *w)
 {
-    // Largest a with 3a^2 < d: the floating point estimate can be off for large
-    // d, so it is corrected with exact 128-bit integer arithmetic. a < 2^64
-    // since d <= D_MAX.
+    // max_a = floor(sqrt(d/3))
     uint64_t max_a = (uint64_t)sqrtl((long double)d / 3.0L);
     while (max_a > 0 && 3 * (uint128_t)max_a * max_a >= d)
         --max_a;
     while (3 * (uint128_t)(max_a + 1) * (max_a + 1) < d)
         ++max_a;
+
     for (uint64_t a = 2; a <= max_a; ++a)
     {
         for (uint64_t b = 1; b < a; ++b)
         {
             uint128_t num = (uint128_t)b * b + d;
-            if (num % (4 * (uint128_t)a) == 0)
+            if (num % (4 * (uint128_t)a) == 0) // can complete the form with an int. c
             {
                 uint128_t c = num / (4 * (uint128_t)a);
                 if (c > a && gcd_3(a, b, c) == 1)
