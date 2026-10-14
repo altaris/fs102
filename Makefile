@@ -17,9 +17,9 @@ $(OUT)/worker: worker.c $(COMMON_SRC) $(COMMON_HDR) sieve_gpu.h $(OUT)/sieve_gpu
 		-L$(CUDA_LIB) -Wl,-rpath,$(CUDA_LIB) -lcudart -lstdc++ -lm -o $@
 
 # Shows the header and the number of records of a dataset file
-$(OUT)/viewer: viewer.c dataset.c dataset.h forms.h
+$(OUT)/viewer: viewer.c dataset.c dataset.h forms.h $(OUT)/tables.h
 	@mkdir -p $(OUT)
-	$(CC) $(CC_FLAGS) $(CFLAGS) viewer.c dataset.c -o $@
+	$(CC) $(CC_FLAGS) $(CFLAGS) -I$(OUT) viewer.c dataset.c -o $@
 
 $(OUT)/sieve_gpu.o: sieve_gpu.cu sieve_gpu.h $(OUT)/tables.h
 	$(NVCC) $(NVCC_FLAGS) -I$(OUT) -c sieve_gpu.cu -o $@

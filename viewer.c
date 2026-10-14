@@ -4,6 +4,7 @@
 #include <stdio.h>
 
 #include "dataset.h"
+#include "tables.h"
 
 /**
  * @brief Print x in decimal: printf has no 128-bit conversion.
@@ -66,8 +67,16 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    // A block is 64 periods of the wheel
-    const uint128_t block_size = (uint128_t)64 * wheel_modulus;
+    if (wheel_modulus != WHEEL_MODULUS)
+    {
+        fprintf(stderr,
+                "%s: the file has the wheel modulus %" PRIu64 ", but this viewer was built for %" PRIu64
+                ": rebuild it with the matching tables\n",
+                argv[1], wheel_modulus, (uint64_t)WHEEL_MODULUS);
+        return 1;
+    }
+    const uint128_t block_size = (uint128_t)BLOCK_N_PERIODS * wheel_modulus;
+
     printf("Wheel modulus : %" PRIu64 "\n", wheel_modulus);
     printf("Odd primes    : %d\n", n_primes);
     printf("Block size    : ");
