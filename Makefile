@@ -1,5 +1,5 @@
 CC := clang
-CC_FLAGS := -O3 -march=native -funroll-loops -std=c99
+CC_FLAGS := -O3 -march=native -funroll-loops -std=c99 -Wall
 
 NVCC := /usr/local/cuda/bin/nvcc
 NVCC_FLAGS := -O3 -arch=native
