@@ -66,10 +66,19 @@ def _parse_machine(
     return residues, n
 
 
-def read_block_size(tables_path: Path) -> int:
-    """Read the block size from `tables.npz`."""
-    tables = np.load(tables_path)
-    return int(tables["block_n_periods"]) * int(tables["wheel_modulus"])
+def read_tables(tables_path: Path) -> tuple[int, int, int]:
+    """Read the wheel modulus, periods per block and sieve primes count.
+
+    They are read from `tables.npz` and returned as Python ints: the block
+    size, the product of the first two, exceeds $64$ bits, where numpy
+    integers would silently wrap around.
+    """
+    with np.load(tables_path) as arrays:
+        return (
+            int(arrays["wheel_modulus"]),
+            int(arrays["block_n_periods"]),
+            len(arrays["sieve_primes"]),
+        )
 
 
 def available_gpus() -> list[str]:
@@ -243,7 +252,9 @@ def main(
     output_dir: Path,
 ) -> None:
     """Build the witness dataset of the blocks in [start_block, end_block)."""
-    block_size = read_block_size(tables)
+    wheel_modulus, block_n_periods, n_sieve_primes = read_tables(tables)
+    block_size = block_n_periods * wheel_modulus
+
     end_block = resolve_end_block(end_block, end, block_size)
 
     blocks_dir = output_dir / "blocks"
@@ -258,16 +269,20 @@ def main(
     for gpu in gpu_list:
         free_gpus.put(gpu)
 
-    click.echo("==================================================")
-    click.echo(f" Blocks       : [{start_block}, {end_block})")
+    click.echo("=" * 75)
+    click.echo(f"Blocks            : [{start_block}, {end_block})")
     click.echo(
-        f" Search Range : [{start_block * block_size:,}, "
+        f"Search range      : [{start_block * block_size:,}, "
         f"{end_block * block_size:,})"
     )
-    click.echo(f" Block Size   : {block_size:,}")
-    click.echo(f" Machine      : {machine_str}")
-    click.echo(f" GPUs         : {', '.join(gpu_list)}")
-    click.echo("==================================================\n")
+    click.echo(f"Wheel modulus     : {wheel_modulus:,}")
+    click.echo(f"Periods per block : {block_n_periods}")
+    click.echo(f"Block size        : {block_size:,}")
+    click.echo(f"Sieve primes      : {n_sieve_primes}")
+    click.echo(f"Machine           : {machine_str}")
+    click.echo(f"GPUs              : {', '.join(gpu_list)}")
+    click.echo("=" * 75)
+    click.echo()
 
     n_total = sum(
         len(range(start_block + (i - start_block) % n, end_block, n))
