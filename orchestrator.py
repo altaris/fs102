@@ -14,17 +14,20 @@ $N$ with $N \bmod n$ in its residues. Merging their `blocks/` (and
 """
 
 import os
-import queue
 import subprocess
 import time
 from collections.abc import Iterator
+from concurrent.futures import (
+    FIRST_COMPLETED,
+    Future,
+    ThreadPoolExecutor,
+    wait,
+)
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
 
 import click
 import numpy as np
-from joblib import Parallel, delayed
 
 D_MAX = 10**33
 """Largest supported discriminant magnitude"""
@@ -113,46 +116,73 @@ def block_path(blocks_dir: Path, block: int) -> Path:
 
 
 def job(
-    binary_path: str,
-    gpu: str,
-    free_gpus: queue.Queue[str],
-    block: int,
-    output: Path,
+    binary_path: str, gpu: str, block: int, output: Path
 ) -> tuple[Path, Path, list[int]]:
     """Invoke the worker binary on a block, on the GPU `gpu`.
 
-    `gpu` goes back in the queue once the worker returns.
-
     Returns:
-        `(temporary file, output, fs_discriminants)`.
+        `(temporary file, output, fsds)`.
 
     """
     output.parent.mkdir(parents=True, exist_ok=True)
     tmp_output = output.with_name(output.name + ".tmp")
     cmd = [binary_path, str(block), str(tmp_output)]
-    fs_discriminants = []
-    try:
-        env = {**os.environ, "CUDA_VISIBLE_DEVICES": gpu}
-        with subprocess.Popen(  # noqa: S603
-            cmd, stdout=subprocess.PIPE, text=True, env=env
-        ) as worker:
-            assert worker.stdout is not None  # noqa: S101 (stdout=PIPE)
-            for line in worker.stdout:
-                d = int(line, 16)
-                fs_discriminants.append(d)
-                click.echo(f"FS discriminant found: {d}")
-    finally:
-        free_gpus.put(gpu)
+    fsds = []
+    env = {**os.environ, "CUDA_VISIBLE_DEVICES": gpu}
+    with subprocess.Popen(  # noqa: S603
+        cmd, stdout=subprocess.PIPE, text=True, env=env
+    ) as worker:
+        assert worker.stdout is not None  # noqa: S101 (stdout=PIPE)
+        for line in worker.stdout:
+            d = int(line, 16)
+            fsds.append(d)
+            click.echo(f"FS discriminant found: {d}")
     if worker.returncode != 0:
         click.echo(f"[ERROR] Worker failed on block {block}", err=True)
         raise subprocess.CalledProcessError(worker.returncode, cmd)
-    return tmp_output, output, fs_discriminants
+    return tmp_output, output, fsds
 
 
-def save_fs_discriminants(path: Path, fs_discriminants: list[int]) -> None:
+def save_fsds(path: Path, fsds: list[int]) -> None:
     """Append FS discriminants to `path`, one per line."""
     with path.open("a") as f:
-        f.writelines(f"{d}\n" for d in fs_discriminants)
+        f.writelines(f"{d}\n" for d in fsds)
+
+
+def show_header(lines: dict[str, str]) -> None:
+    """Print the settings of the run, one `name : value` per line."""
+    width = max(map(len, lines))
+    click.echo("=" * 75)
+    for name, value in lines.items():
+        click.echo(f"{name:<{width}} : {value}")
+    click.echo("=" * 75)
+    click.echo()
+
+
+def show_progress(
+    n_done: int,
+    n_skipped: int,
+    n_total: int,
+    n_fsds: int,
+    block_size: int,
+    elapsed: float,
+) -> None:
+    """Rewrite the progress line, after the `n_done`-th block of this run.
+
+    The speed is the average since the start of the run: `n_done` blocks of
+    `block_size` discriminants in `elapsed` seconds.
+    """
+    n_all_done = n_skipped + n_done
+    speed = n_done * block_size / elapsed
+    eta_sec = (n_total - n_all_done) * elapsed / n_done
+    click.echo(
+        f"\r[{n_all_done / n_total * 100:5.1f}%] "
+        f"{n_all_done}/{n_total} blocks | "
+        f"Speed: {speed / 1e12:6.2f} Td/s | "
+        f"ETA: {eta_sec / 3600:5.2f}h | "
+        f"New FSDs: {n_fsds}",
+        nl=False,
+    )
 
 
 def resolve_end_block(
@@ -265,35 +295,32 @@ def main(
     fsd_file = output_dir / f"fsd-{machine_str}.txt"
 
     gpu_list = available_gpus() if gpus is None else gpus.split(",")
-    free_gpus: queue.Queue[str] = queue.Queue()
-    for gpu in gpu_list:
-        free_gpus.put(gpu)
 
-    click.echo("=" * 75)
-    click.echo(f"Blocks            : [{start_block}, {end_block})")
-    click.echo(
-        f"Search range      : [{start_block * block_size:,}, "
-        f"{end_block * block_size:,})"
+    show_header(
+        {
+            "Blocks": f"[{start_block}, {end_block})",
+            "Search range": (
+                f"[{start_block * block_size:,}, {end_block * block_size:,})"
+            ),
+            "Wheel modulus": f"{wheel_modulus:,}",
+            "Periods per block": f"{block_n_periods}",
+            "Block size": f"{block_size:,}",
+            "Sieve primes": f"{n_sieve_primes}",
+            "Machine": machine_str,
+            "GPUs": ", ".join(gpu_list),
+        }
     )
-    click.echo(f"Wheel modulus     : {wheel_modulus:,}")
-    click.echo(f"Periods per block : {block_n_periods}")
-    click.echo(f"Block size        : {block_size:,}")
-    click.echo(f"Sieve primes      : {n_sieve_primes}")
-    click.echo(f"Machine           : {machine_str}")
-    click.echo(f"GPUs              : {', '.join(gpu_list)}")
-    click.echo("=" * 75)
-    click.echo()
 
     n_total = sum(
         len(range(start_block + (i - start_block) % n, end_block, n))
         for i in residues
     )
-    n_skipped, n_fsds = 0, 0
+    n_done, n_skipped, n_fsds = 0, 0, 0
 
-    def jobs() -> Iterator[Any]:
-        """Yield a job, with a free GPU, for each block not done yet.
+    def todo() -> Iterator[tuple[int, Path]]:
+        """Yield the blocks of this machine that are not done, and their file.
 
-        The block files are checked lazily, as jobs are requested, so memory
+        The block files are checked lazily, as blocks are requested, so memory
         stays constant.
         """
         nonlocal n_skipped
@@ -304,36 +331,40 @@ def main(
             if output.exists():
                 n_skipped += 1
                 continue
-            yield delayed(job)(
-                binary, free_gpus.get(), free_gpus, block, output
-            )
+            yield block, output
 
-    executor = Parallel(  # use threads: each job only waits on its worker
-        n_jobs=len(gpu_list), prefer="threads", return_as="generator"
-    )
-
+    jobs = todo()
     start_time = time.perf_counter()
-    results = executor(jobs())
-    for n_done, (tmp_output, output, fsds) in enumerate(results, start=1):
-        # Save the FSDs BEFORE renaming the temporary output and marking the
-        # job as done: a crash in between can only repeat FSDs, never lose them
-        save_fs_discriminants(fsd_file, fsds)
-        tmp_output.replace(output)
+    with ThreadPoolExecutor(max_workers=len(gpu_list)) as pool:
+        running: dict[Future[tuple[Path, Path, list[int]]], str] = {}
 
-        n_all_done = n_skipped + n_done
-        n_fsds += len(fsds)
+        def start_next(gpu: str) -> None:
+            """Start the next block on `gpu`, if any is left."""
+            if arg := next(jobs, None):
+                future = pool.submit(job, binary, gpu, *arg)
+                running[future] = gpu
 
-        elapsed = time.perf_counter() - start_time
-        speed = n_done * block_size / elapsed
-        eta_sec = (n_total - n_all_done) * elapsed / n_done
-        click.echo(
-            f"\r[{n_all_done / n_total * 100:5.1f}%] "
-            f"{n_all_done}/{n_total} blocks | "
-            f"Speed: {speed / 1e12:6.2f} Td/s | "
-            f"ETA: {eta_sec / 3600:5.2f}h | "
-            f"New FSDs: {n_fsds}",
-            nl=False,
-        )
+        for gpu in gpu_list:
+            start_next(gpu)
+        while running:
+            done, _ = wait(running, return_when=FIRST_COMPLETED)
+            for future in done:
+                gpu = running.pop(future)
+                tmp_output, output, fsds = future.result()
+
+                # Save the FSDs BEFORE renaming the temporary output and
+                # marking the block as done
+                save_fsds(fsd_file, fsds)
+                tmp_output.replace(output)
+
+                n_done += 1
+                n_fsds += len(fsds)
+                elapsed = time.perf_counter() - start_time
+                show_progress(
+                    n_done, n_skipped, n_total, n_fsds, block_size, elapsed
+                )
+
+                start_next(gpu)
 
     elapsed = time.perf_counter() - start_time
     click.echo(f"\n\nDone in {elapsed / 3600:.2f} hours.")
