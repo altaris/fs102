@@ -83,10 +83,10 @@ by the factors of its modulus, as prime-exponent pairs. For example,
 $2^4 \times 3^2 \times 7 \times 11 = 11088$.
 """
 
-BLOCK_N_PERIODS = 64
+BLOCK_N_PERIODS = 128
 r"""
 Number of wheel periods in an output block. Thus, a block covers all
-discriminants in $[N \times 64 W, (N + 1) \times 64 W - 1]$, where $N$ is the
+discriminants in $[N \times 128 W, (N + 1) \times 128 W - 1]$, where $N$ is the
 block index. This also defines the number of bits in the sieving masks, see
 `sieve_masks`.
 """
@@ -261,7 +261,7 @@ def wheel(
 def sieve_masks(p: int, wheel_modulus: int, pad: int = 64) -> list[int]:
     r"""Return the masks of the sieve at the odd prime $p$.
 
-    If `msk = sieve_masks(p, W)` is interpreted as a `(p, 64)` boolean array
+    If `msk = sieve_masks(p, W)` is interpreted as a `(p, 128)` boolean array
     (rather than a list of $p$ ints), then `msk[i][k]` is $0$ iff $-(i + k W)$
     is a nonzero square mod $p$.
 
@@ -395,7 +395,12 @@ def header(
     n_roots_body = c_array(n_roots_rows)
 
     sieve_rows = [
-        "{" + c_array(f"UINT64_C(0x{int(m):016x})" for m in row) + "}"
+        "{"
+        + c_array(
+            f"{{UINT64_C(0x{int(lo):016x}), UINT64_C(0x{int(hi):016x})}}"
+            for lo, hi in row
+        )
+        + "}"
         for row in tables["sieve_masks"]
     ]
     sieve_body = c_array(sieve_rows)
@@ -441,7 +446,8 @@ static const uint8_t N_ROOTS[N_PRIMES][MAX_PRIME] = {{{n_roots_body}}};
 // The last block that ends at or below D_MAX, defined in forms.h
 #define BLOCK_INDEX_MAX ((uint64_t)((D_MAX + 1) / BLOCK_SIZE - 1))
 #define N_SIEVE_PRIMES (N_PRIMES - N_WHEEL_PRIMES)
-static const uint64_t SIEVE_MASKS[N_SIEVE_PRIMES][MAX_PRIME] =
+// Each mask is 128 bits: its low 64 bits, then its high 64 bits
+static const uint64_t SIEVE_MASKS[N_SIEVE_PRIMES][MAX_PRIME][2] =
     {{{sieve_body}}};
 
 #define N_CLIMB_SQUARES {len(climb_squares)}
@@ -478,9 +484,10 @@ def make_tables(
           number of primes in `PRIMES` not used in the `SUB_WHEELS`): the sieve
           primes, corresponds to `PRIMES[N_WHEEL_PRIMES ..]` in `tables.h`.
         - `sieve_masks`: binary masks, corresponding to
-          `SIEVE_MASKS[N_SIEVE_PRIMES][MAX_PRIME]` in `tables.h`. Has shape
-          `(N_SIEVE_PRIMES, MAX_PRIME)`. Row $j$ is `sieve_masks(p_j,
-          wheel_modulus)`.
+          `SIEVE_MASKS[N_SIEVE_PRIMES][MAX_PRIME][2]` in `tables.h`. Has
+          shape `(N_SIEVE_PRIMES, MAX_PRIME, 2)`. Row $j$ is
+          `sieve_masks(p_j, wheel_modulus)`, each mask split into its low and
+          high $64$ bits.
 
     """
     wheels = [wheel(factors) for factors in sub_wheels]
@@ -490,7 +497,13 @@ def make_tables(
     n_wheel_primes = sum(len(w) for w in sub_wheels) - 1  # the odd ones
     sieve_primes = primes[n_wheel_primes:]
     masks = np.array(
-        [sieve_masks(p, wheel_modulus, max(primes)) for p in sieve_primes],
+        [
+            [
+                (m & (2**64 - 1), m >> 64)
+                for m in sieve_masks(p, wheel_modulus, max(primes))
+            ]
+            for p in sieve_primes
+        ],
         dtype=np.uint64,
     )
     tables = {

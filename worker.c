@@ -13,8 +13,8 @@
 #error "N_PRIMES is stored in 8 bits in the dataset header"
 #endif
 
-#if BLOCK_N_PERIODS != 64
-#error "scan_large() sieves the periods of a block in a 64-bit word"
+#if BLOCK_N_PERIODS != 128
+#error "scan_large() sieves the periods of a block in two 64-bit words"
 #endif
 
 /**
@@ -43,7 +43,7 @@
  * as desired. Furthermore, r mod p is 64 bits arithmetic, which is
  * comparatively cheaper.
  */
-static uint64_t SIEVE_MASKS_SHIFTED[N_SIEVE_PRIMES][MAX_PRIME];
+static uint64_t SIEVE_MASKS_SHIFTED[N_SIEVE_PRIMES][MAX_PRIME][2];
 
 /**
  * @brief Rotate the sieve masks by the phase of the block that starts at base.
@@ -59,7 +59,8 @@ static void shift_sieve_masks(uint128_t base)
         const uint64_t p = PRIMES[N_WHEEL_PRIMES + i];
         const uint64_t b_p = (uint64_t)(base % p); // the phase
         for (uint64_t x = 0; x < p; ++x)
-            SIEVE_MASKS_SHIFTED[i][x] = SIEVE_MASKS[i][(x + b_p) % p];
+            for (int w = 0; w < 2; ++w)
+                SIEVE_MASKS_SHIFTED[i][x][w] = SIEVE_MASKS[i][(x + b_p) % p][w];
     }
 }
 
@@ -142,19 +143,23 @@ static void check_constructively_large(FILE *f, uint128_t d)
 
 /**
  * @brief Decide the candidates of the residue r of a block that survived the
- *        sieve, one per set bit of bits.
+ *        sieve, one per set bit of bits: bit k of bits[w] is the candidate
+ *        64 w + k.
  */
-static void check_sieve_survivors(FILE *f, uint64_t block, uint64_t r, uint64_t bits)
+static void check_sieve_survivors(FILE *f, uint64_t block, uint64_t r, const uint64_t bits[2])
 {
-    const uint128_t d = (uint128_t)block * BLOCK_SIZE + r;
-    uint128_t e;
-    while (bits)
+    for (int w = 0; w < 2; ++w)
     {
-        // if bits = 101000 then __builtin_ctzll(bits) is 3,
-        // and we'll check e = d + 3 * WHEEL_MODULUS
-        e = d + (uint128_t)__builtin_ctzll(bits) * WHEEL_MODULUS;
-        check_constructively_large(f, e);
-        bits &= bits - 1; // clear the lowest set bit, so bits = 100000 now
+        const uint128_t d = (uint128_t)block * BLOCK_SIZE + r + (uint128_t)(64 * w) * WHEEL_MODULUS;
+        uint64_t word = bits[w];
+        while (word)
+        {
+            // if word = 101000 then __builtin_ctzll(word) is 3,
+            // and we'll check e = d + 3 * WHEEL_MODULUS
+            const uint128_t e = d + (uint128_t)__builtin_ctzll(word) * WHEEL_MODULUS;
+            check_constructively_large(f, e);
+            word &= word - 1; // clear the lowest set bit, so word = 100000 now
+        }
     }
 }
 
@@ -178,7 +183,7 @@ static void scan_small(FILE *f, uint64_t d_start, uint64_t d_end)
  *
  * Only visits the d that the wheels cannot rule out (any other d has a type A
  * witness at 2 or at a wheel prime, or is type F_q, see make_tables.py). For
- * each residue r of the combined wheel, the GPU sieves the 64 candidates
+ * each residue r of the combined wheel, the GPU sieves the 128 candidates
  * base + r + k WHEEL_MODULUS of the block at once, see sieve_gpu.cu, and the
  * survivors are decided here with check_constructively_large(), in the order
  * of the residues in the loops over the lifted suspicious residues (see
@@ -196,7 +201,7 @@ static void scan_large(FILE *f, uint64_t block)
     shift_sieve_masks((uint128_t)block * BLOCK_SIZE);
     const uint64_t r_low = (block == 0) ? LARGE_D_MIN : 0;
     size_t n_survivors;
-    Survivor *survivors = sieve_block(&SIEVE_MASKS_SHIFTED[0][0], r_low, &n_survivors);
+    Survivor *survivors = sieve_block(&SIEVE_MASKS_SHIFTED[0][0][0], r_low, &n_survivors);
     for (size_t i = 0; i < n_survivors; ++i)
         check_sieve_survivors(f, block, survivors[i].r, survivors[i].bits);
     free(survivors);

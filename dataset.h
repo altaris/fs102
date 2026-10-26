@@ -4,8 +4,8 @@
 /*
  * Witness dataset files, one per block of the worker. The header holds the
  * wheel modulus W (64 bits), the block index N (64 bits), and the number of odd
- * primes in P (8 bits); the type A_2 test is always used. A block is 64
- * periods of the wheel, so block N is the d in [64 N W, 64 (N + 1) W - 1].
+ * primes in P (8 bits); the type A_2 test is always used. A block is 128
+ * periods of the wheel, so block N is the d in [128 N W, 128 (N + 1) W - 1].
  * The body holds the records, each d (128 bits), a (64 bits) and b (64 bits):
  * a d with its witness (a, b, (b^2 + d) / 4a), or an FS d as (d, 0, 0). The d
  * with a witness are the type E ones, and the type A ones checked

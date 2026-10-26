@@ -84,10 +84,10 @@ which will give something that looks like this:
 ```
 # Wheel modulus : 313986271960080720
 # Odd primes    : 53
-# Block size    : 20095121405445166080
-# Block index   : 130
+# Block size    : 40190242810890332160
+# Block index   : 65
 # Lower bound   : 2612365782707871590400
-# Upper bound   : 2632460904113316756479
+# Upper bound   : 2652556025518761922559
 2614050564704503636420 (277, 132, 2359251412188180193)
 2618834542949501856532 (257, 214, 2547504419211577726)
 2616790995005133539803 (263, 193, 2487443911601838001)
@@ -101,7 +101,7 @@ which will give something that looks like this:
 2623627091109221630563 (269, 163, 2438315140436079607)
 2613778056365041128292 (257, 72, 2542585657942647017)
 2617321847229501481155 (269, 177, 2432455248354555309)
-# Number of records: 1904
+# Number of records: 3743
 ```
 
 Each record `D (a, b, c)` stands for the form $a x^2 + b x y + c y^2$ of a
@@ -198,8 +198,8 @@ file. If not, then $\Delta$ is FS, and it is stored as well of course 😉
 The worker produces binary _block_ files, containing the results of a scan over
 a block, which is an interval of discriminant magnitudes of the form
 $[N B,
-(N + 1) B - 1]$, where $B = 64 W$ is the _block size_,
-$W = 313986271960080720$ is the _wheel modulus_, and $64$ stands for the _number of
+(N + 1) B - 1]$, where $B = 128 W$ is the _block size_,
+$W = 313986271960080720$ is the _wheel modulus_, and $128$ stands for the _number of
 periods per block_.
 
 Each file contains a header and a sequence of records.
