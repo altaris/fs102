@@ -9,8 +9,8 @@
 #include "sieve_gpu.h"
 #include "tables.h"
 
-#if N_PRIMES > 255
-#error "N_PRIMES is stored in 8 bits in the dataset header"
+#if N_SIEVE_PRIMES > 255
+#error "N_SIEVE_PRIMES is stored in 8 bits in the dataset header"
 #endif
 
 #if BLOCK_N_PERIODS != 128
@@ -234,7 +234,7 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    dataset_write_header(f, WHEEL_MODULUS, block, N_PRIMES);
+    dataset_write_header(f, WHEEL_MODULUS, BLOCK_N_PERIODS, N_SIEVE_PRIMES);
     if (block == 0)
         scan_small(f, 3, LARGE_D_MIN - 1);
     scan_large(f, block);

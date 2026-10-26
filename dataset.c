@@ -25,20 +25,20 @@ static void write_uint(FILE *f, uint64_t x, int n_bytes)
         fputc((int)((x >> (8 * i)) & 0xFF), f);
 }
 
-bool dataset_read_header(FILE *f, uint64_t *wheel_modulus, uint64_t *block, int *n_primes)
+bool dataset_read_header(FILE *f, uint64_t *wheel_modulus, uint64_t *n_periods, int *n_sieve_primes)
 {
     uint64_t n;
-    if (!read_uint(f, wheel_modulus, 8) || !read_uint(f, block, 8) || !read_uint(f, &n, 1))
+    if (!read_uint(f, wheel_modulus, 8) || !read_uint(f, n_periods, 8) || !read_uint(f, &n, 1))
         return false;
-    *n_primes = (int)n;
+    *n_sieve_primes = (int)n;
     return true;
 }
 
-void dataset_write_header(FILE *f, uint64_t wheel_modulus, uint64_t block, int n_primes)
+void dataset_write_header(FILE *f, uint64_t wheel_modulus, uint64_t n_periods, int n_sieve_primes)
 {
     write_uint(f, wheel_modulus, 8);
-    write_uint(f, block, 8);
-    write_uint(f, (uint64_t)n_primes, 1);
+    write_uint(f, n_periods, 8);
+    write_uint(f, (uint64_t)n_sieve_primes, 1);
 }
 
 bool dataset_read_record(FILE *f, uint128_t *d, uint64_t *a, uint64_t *b)

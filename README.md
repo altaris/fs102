@@ -82,12 +82,10 @@ out/viewer OUTPUT_FILE
 which will give something that looks like this:
 
 ```
-# Wheel modulus : 313986271960080720
-# Odd primes    : 53
-# Block size    : 40190242810890332160
-# Block index   : 65
-# Lower bound   : 2612365782707871590400
-# Upper bound   : 2652556025518761922559
+# Wheel modulus     : 313986271960080720
+# Periods per block : 128
+# Block size        : 40190242810890332160
+# Sieve primes      : 40
 2614050564704503636420 (277, 132, 2359251412188180193)
 2618834542949501856532 (257, 214, 2547504419211577726)
 2616790995005133539803 (263, 193, 2487443911601838001)
@@ -204,13 +202,19 @@ periods per block_.
 
 Each file contains a header and a sequence of records.
 
-| Part    | Size          | Content                                                                                        |
-| ------- | ------------- | ---------------------------------------------------------------------------------------------- |
-| Header  | 17 bytes      | $W$ and $N$ (64 bits each), number of **odd** primes (8 bits) used to define type $\mathbf{A}$ |
-| Records | 32 bytes each | $D$ (128 bits), $a$ and $b$ (64 bits each)                                                     |
+| Part    | Size          | Content                                                                     |
+| ------- | ------------- | --------------------------------------------------------------------------- |
+| Header  | 17 bytes      | $W$ and the number of periods per block (64 bits each), number of sieve primes (8 bits) |
+| Records | 32 bytes each | $D$ (128 bits), $a$ and $b$ (64 bits each)                                  |
 
 All integers are unsigned and little-endian, and $D$ is written as its low 64
 bits, then its high 64 bits. The records are in no particular order.
+
+The header determines all the parameters of the worker: the factors of $W$ are
+the wheel primes ($2$ and the smallest odd primes) with their exponents, and
+the sieve primes are the next odd primes, which gives the odd primes used to
+define type $\mathbf{A}$. The block index $N$ is not in the header: it is the
+file name, see `orchestrator.py`.
 
 A type $\mathbf{E}$ or small type $\mathbf{A}$ discriminant $\Delta = -D$ is
 recorded as $(D, a, b)$. The witness is of course $a x^2 + b x y + c y^2$ where

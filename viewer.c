@@ -55,12 +55,10 @@ static void print_record(uint128_t d, uint64_t a, uint64_t b)
  * Every line that is not a record starts with "#", so that tools can skip
  * them, e.g. grep -v '^#'. For example
  *
- *      # Wheel modulus : 313986271960080720
- *      # Odd primes    : 53
- *      # Block size    : 40190242810890332160
- *      # Block index   : 65
- *      # Lower bound   : 2612365782707871590400
- *      # Upper bound   : 2652556025518761922559
+ *      # Wheel modulus     : 313986271960080720
+ *      # Periods per block : 128
+ *      # Block size        : 40190242810890332160
+ *      # Sieve primes      : 40
  *      2614050564704503636420 (277, 132, 2359251412188180193)
  *      2618834542949501856532 (257, 214, 2547504419211577726)
  *      2616790995005133539803 (263, 193, 2487443911601838001)
@@ -92,36 +90,31 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    uint64_t wheel_modulus, block;
-    int n_primes;
-    if (!dataset_read_header(f, &wheel_modulus, &block, &n_primes))
+    uint64_t wheel_modulus, n_periods;
+    int n_sieve_primes;
+    if (!dataset_read_header(f, &wheel_modulus, &n_periods, &n_sieve_primes))
     {
         fprintf(stderr, "%s: error reading header\n", argv[1]);
         return 1;
     }
 
-    if (wheel_modulus != WHEEL_MODULUS)
+    if (wheel_modulus != WHEEL_MODULUS || n_periods != BLOCK_N_PERIODS || n_sieve_primes != N_SIEVE_PRIMES)
     {
         fprintf(stderr,
-                "%s: the file has the wheel modulus %" PRIu64 ", but this viewer was built for %" PRIu64
-                ": rebuild it with the matching tables\n",
-                argv[1], wheel_modulus, (uint64_t)WHEEL_MODULUS);
+                "%s: the file has the wheel modulus %" PRIu64 ", %" PRIu64
+                " periods per block and %d sieve primes, but this viewer was built for %" PRIu64
+                ", %d and %d: rebuild it with the matching tables\n",
+                argv[1], wheel_modulus, n_periods, n_sieve_primes, (uint64_t)WHEEL_MODULUS, BLOCK_N_PERIODS,
+                N_SIEVE_PRIMES);
         return 1;
     }
-    const uint128_t block_size = (uint128_t)BLOCK_N_PERIODS * wheel_modulus;
 
-    printf("# Wheel modulus : %" PRIu64 "\n", wheel_modulus);
-    printf("# Odd primes    : %d\n", n_primes);
-    printf("# Block size    : ");
-    print_uint128(block_size);
+    printf("# Wheel modulus     : %" PRIu64 "\n", wheel_modulus);
+    printf("# Periods per block : %" PRIu64 "\n", n_periods);
+    printf("# Block size        : ");
+    print_uint128((uint128_t)n_periods * wheel_modulus);
     printf("\n");
-    printf("# Block index   : %" PRIu64 "\n", block);
-    printf("# Lower bound   : ");
-    print_uint128(block * block_size);
-    printf("\n");
-    printf("# Upper bound   : ");
-    print_uint128((block + 1) * block_size - 1);
-    printf("\n");
+    printf("# Sieve primes      : %d\n", n_sieve_primes);
 
     uint64_t n_records = 0;
     uint128_t d;
