@@ -167,18 +167,20 @@ def show_progress(
     block_size: int,
     elapsed: float,
 ) -> None:
-    """Rewrite the progress line, after the `n_done`-th block of this run.
+    r"""Rewrite the progress line, after the `n_done`-th block of this run.
 
-    The speed is the average since the start of the run: `n_done` blocks of
-    `block_size` discriminants in `elapsed` seconds.
+    The speed is the average since the start of the run: `n_done` blocks in
+    `elapsed` seconds, in discriminants per second (d/s). A block holds
+    `block_size / 2` discriminants: the $D$ with $-D \equiv 0, 1 \bmod 4$,
+    exactly half of them since `block_size` is a multiple of $4$.
     """
     n_all_done = n_skipped + n_done
-    speed = n_done * block_size / elapsed
+    speed = n_done * (block_size // 2) / elapsed
     eta_sec = (n_total - n_all_done) * elapsed / n_done
     click.echo(
         f"\r[{n_all_done / n_total * 100:5.1f}%] "
         f"{n_all_done}/{n_total} blocks | "
-        f"Speed: {speed / 1e12:6.2f} Td/s | "
+        f"Speed: {speed:.2e} d/s | "
         f"ETA: {eta_sec / 3600:5.2f}h | "
         f"New FSDs: {n_fsds}",
         nl=False,
