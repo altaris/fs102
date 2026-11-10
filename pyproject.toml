@@ -78,6 +78,7 @@ dependencies = [
             "FBT001", # Boolean-typed positional argument
             "FBT002", # Boolean default positional argument
             "FBT003", # Boolean positional value in function call
+            "INP001", # Implicit namespace package (the scripts are standalone)
             "PLC0415", # `import` should be at the top-level of a file
             "PLR0913", # Too many arguments in function definition
             "PLR0917", # Too many positional arguments
