@@ -15,6 +15,9 @@
 // The sieve primes are applied in groups, see sieve_kernel()
 #define SIEVE_GROUP 4
 
+// The masks are loaded 128 bits, i.e. one ulonglong2, at a time
+#define N_MASK_PAIRS (N_MASK_WORDS / 2)
+
 // Room for the survivors of a block: they are rare, except for the small d of
 // block 0 (about 10^5)
 #define MAX_SURVIVORS (1 << 22)
@@ -38,6 +41,18 @@ __constant__ int SIEVE_PRIMES[N_SIEVE_PRIMES];
 __constant__ int WHEEL_MODULUS_MOD[N_SIEVE_PRIMES];
 
 /**
+ * @brief Whether any of the bits of a residue are set.
+ */
+__device__ __forceinline__ bool any(const uint64_t bits[N_MASK_WORDS])
+{
+    uint64_t x = 0;
+#pragma unroll
+    for (int w = 0; w < N_MASK_WORDS; ++w)
+        x |= bits[w];
+    return x != 0;
+}
+
+/**
  * @brief Sieve the wheel residues of a block.
  *
  * A row is the residues r = s + t3 mod WHEEL_MODULUS with the same sum
@@ -45,9 +60,9 @@ __constant__ int WHEEL_MODULUS_MOD[N_SIEVE_PRIMES];
  * where Li is LIFTED_SUSPICIOUS_RESIDUES_i. Each GPU thread block takes one
  * row, and its threads share the i3.
  *
- * For each of its residues r, a thread starts from 128 bits (two 64-bit words,
- * loaded together), bit k for the candidate base + r + k WHEEL_MODULUS of the
- * block, and ANDs them with
+ * For each of its residues r, a thread starts from BLOCK_N_PERIODS bits (in
+ * 64-bit words, loaded two at a time), bit k for the candidate
+ * base + r + k WHEEL_MODULUS of the block, and ANDs them with
  * the mask of r mod p, for each sieve prime p: this clears the bits of the
  * candidates with a type A_p witness, see SIEVE_MASKS in tables.h and
  * SIEVE_MASKS_SHIFTED in worker.c. If any bit is left, it appends r to
@@ -91,8 +106,12 @@ __global__ void sieve_kernel(const uint64_t *lifts_0, const uint64_t *lifts_1, c
         if (wrapped)
             r -= WHEEL_MODULUS;
 
-        // The low and high 64 bits
-        uint64_t lo = (r < r_low) ? ~1ULL : ~0ULL, hi = ~0ULL;
+        uint64_t bits[N_MASK_WORDS];
+#pragma unroll
+        for (int w = 0; w < N_MASK_WORDS; ++w)
+            bits[w] = ~0ULL;
+        if (r < r_low)
+            bits[0] = ~1ULL;
         for (int j = 0; j < N_SIEVE_PRIMES; j += SIEVE_GROUP)
         {
 #pragma unroll
@@ -104,19 +123,30 @@ __global__ void sieve_kernel(const uint64_t *lifts_0, const uint64_t *lifts_1, c
                     m += SIEVE_PRIMES[i];
                 else if (m >= SIEVE_PRIMES[i])
                     m -= SIEVE_PRIMES[i];
-                const ulonglong2 mask = masks[i * MAX_PRIME + m];
-                lo &= mask.x;
-                hi &= mask.y;
+                const ulonglong2 *mask = &masks[(i * MAX_PRIME + m) * N_MASK_PAIRS];
+#pragma unroll
+                for (int w = 0; w < N_MASK_PAIRS; ++w)
+                {
+                    const ulonglong2 pair = mask[w];
+                    bits[2 * w] &= pair.x;
+                    bits[2 * w + 1] &= pair.y;
+                }
             }
-            if (!(lo | hi))
+            if (!any(bits))
                 break;
         }
 
-        if (lo | hi)
+        if (any(bits))
         {
             const unsigned long long k = atomicAdd(count, 1ULL);
             if (k < MAX_SURVIVORS)
-                survivors[k] = {row * WHEEL_SIZE_3 + i3, r, {lo, hi}};
+            {
+                survivors[k].order = row * WHEEL_SIZE_3 + i3;
+                survivors[k].r = r;
+#pragma unroll
+                for (int w = 0; w < N_MASK_WORDS; ++w)
+                    survivors[k].bits[w] = bits[w];
+            }
         }
     }
 }
@@ -159,8 +189,8 @@ extern "C" Survivor *sieve_block(const uint64_t *masks, uint64_t r_low, size_t *
     uint64_t *gpu_lifts_2 = to_gpu(LIFTED_SUSPICIOUS_RESIDUES_2, WHEEL_SIZE_2);
     uint64_t *gpu_lifts_3 = to_gpu(LIFTED_SUSPICIOUS_RESIDUES_3, WHEEL_SIZE_3);
     uint8_t *gpu_lifts_3_mod = to_gpu(&lifts_3_mod[0][0], N_SIEVE_PRIMES * WHEEL_SIZE_3);
-    // One ulonglong2 {low, high} per mask, so that a thread loads both at once
-    ulonglong2 *gpu_masks = to_gpu((const ulonglong2 *)masks, N_SIEVE_PRIMES * MAX_PRIME);
+    // N_MASK_PAIRS ulonglong2 per mask, so that a thread loads 2 words at once
+    ulonglong2 *gpu_masks = to_gpu((const ulonglong2 *)masks, N_SIEVE_PRIMES * MAX_PRIME * N_MASK_PAIRS);
     Survivor *gpu_survivors;
     CHECK(cudaMalloc(&gpu_survivors, MAX_SURVIVORS * sizeof(Survivor)));
     unsigned long long *gpu_count;

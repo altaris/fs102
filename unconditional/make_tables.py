@@ -88,7 +88,7 @@ r"""
 Number of wheel periods in an output block. Thus, a block covers all
 discriminants in $[N \times 128 W, (N + 1) \times 128 W - 1]$, where $N$ is the
 block index. This also defines the number of bits in the sieving masks, see
-`sieve_masks`.
+`sieve_masks`. This is the default of `--block-n-periods`.
 """
 
 
@@ -258,12 +258,14 @@ def wheel(
     return modulus, sorted(sum(t) % modulus for t in product(*lifts))
 
 
-def sieve_masks(p: int, wheel_modulus: int, pad: int = 64) -> list[int]:
+def sieve_masks(
+    p: int, wheel_modulus: int, n_periods: int = BLOCK_N_PERIODS, pad: int = 64
+) -> list[int]:
     r"""Return the masks of the sieve at the odd prime $p$.
 
-    If `msk = sieve_masks(p, W)` is interpreted as a `(p, 128)` boolean array
-    (rather than a list of $p$ ints), then `msk[i][k]` is $0$ iff $-(i + k W)$
-    is a nonzero square mod $p$.
+    If `msk = sieve_masks(p, W)` is interpreted as a `(p, n_periods)` boolean
+    array (rather than a list of $p$ ints), then `msk[i][k]` is $0$ iff
+    $-(i + k W)$ is a nonzero square mod $p$.
 
     Then, for a large discriminant with magnitude $D$, if $i$ is the residue of
     $D$ mod $p$, then `msk[i][k] == 0` indicates that $-(D + k W)$ is a nonzero
@@ -273,10 +275,11 @@ def sieve_masks(p: int, wheel_modulus: int, pad: int = 64) -> list[int]:
     Args:
         p: An odd prime, not dividing `wheel_modulus`.
         wheel_modulus: The modulus $W$ of the combined wheel.
+        n_periods: The number of periods of a block, i.e. of bits per mask.
         pad: The length of the returned list, at least $p$.
 
     Returns:
-        The `BLOCK_N_PERIODS`-bit masks, for $i \in [0, p)$: bit $k$ of the
+        The `n_periods`-bit masks, for $i \in [0, p)$: bit $k$ of the
         $i$-th one is set iff $-(i + k W)$ is not a nonzero square mod $p$.
         They are followed by zeros, up to `pad` entries.
 
@@ -285,7 +288,7 @@ def sieve_masks(p: int, wheel_modulus: int, pad: int = 64) -> list[int]:
     masks = [
         sum(
             1 << k
-            for k in range(BLOCK_N_PERIODS)
+            for k in range(n_periods)
             if -(i + k * wheel_modulus) % p not in squares
         )
         for i in range(p)
@@ -397,8 +400,8 @@ def header(
     sieve_rows = [
         "{"
         + c_array(
-            f"{{UINT64_C(0x{int(lo):016x}), UINT64_C(0x{int(hi):016x})}}"
-            for lo, hi in row
+            "{" + c_array(f"UINT64_C(0x{int(w):016x})" for w in mask) + "}"
+            for mask in row
         )
         + "}"
         for row in tables["sieve_masks"]
@@ -441,13 +444,14 @@ static const uint8_t N_ROOTS[N_PRIMES][MAX_PRIME] = {{{n_roots_body}}};
 #define N_SUB_WHEELS {len(sub_wheels)}
 {sub_wheel_body}
 
-#define BLOCK_N_PERIODS {BLOCK_N_PERIODS}
+#define BLOCK_N_PERIODS {int(tables["block_n_periods"])}
 #define BLOCK_SIZE ((unsigned __int128)BLOCK_N_PERIODS * WHEEL_MODULUS)
 // The last block that ends at or below D_MAX, defined in forms.h
 #define BLOCK_INDEX_MAX ((uint64_t)((D_MAX + 1) / BLOCK_SIZE - 1))
 #define N_SIEVE_PRIMES (N_PRIMES - N_WHEEL_PRIMES)
-// Each mask is 128 bits: its low 64 bits, then its high 64 bits
-static const uint64_t SIEVE_MASKS[N_SIEVE_PRIMES][MAX_PRIME][2] =
+// Each mask is BLOCK_N_PERIODS bits, in 64-bit words, the low ones first
+#define N_MASK_WORDS (BLOCK_N_PERIODS / 64)
+static const uint64_t SIEVE_MASKS[N_SIEVE_PRIMES][MAX_PRIME][N_MASK_WORDS] =
     {{{sieve_body}}};
 
 #define N_CLIMB_SQUARES {len(climb_squares)}
@@ -459,7 +463,9 @@ static const uint64_t CLIMB_SQUARES[N_CLIMB_SQUARES] = {{{climb_body}}};
 
 
 def make_tables(
-    primes: list[int], sub_wheels: list[list[tuple[int, int]]]
+    primes: list[int],
+    sub_wheels: list[list[tuple[int, int]]],
+    n_periods: int = BLOCK_N_PERIODS,
 ) -> dict[str, np.ndarray]:
     r"""Return the tables of the wheels and the sieve, for `tables.npz`.
 
@@ -468,13 +474,15 @@ def make_tables(
             order.
         sub_wheels: The factors of the sub-wheel moduli, from outermost to
             innermost, as in `SUB_WHEELS`.
+        n_periods: The number of periods of the wheel in a block, a multiple
+            of $128$.
 
     Returns:
         A dict containing:
 
         - `wheel_modulus` (`uint64`): the product of all prime-exponent pairs
           in `SUB_WHEELS`, corresponds to `WHEEL_MODULUS` in `tables.h`.
-        - `block_n_periods` (`uint64`): `BLOCK_N_PERIODS`, the number of
+        - `block_n_periods` (`uint64`): `n_periods`, the number of
           periods of the wheel in a block, as in `tables.h`.
         - `lifted_suspicious_residues_i` (`(n_i,)`, `uint64`, where $n_i$ is
           the size of sub-wheel $i$): the lifts of its suspicious residues
@@ -484,10 +492,10 @@ def make_tables(
           number of primes in `PRIMES` not used in the `SUB_WHEELS`): the sieve
           primes, corresponds to `PRIMES[N_WHEEL_PRIMES ..]` in `tables.h`.
         - `sieve_masks`: binary masks, corresponding to
-          `SIEVE_MASKS[N_SIEVE_PRIMES][MAX_PRIME][2]` in `tables.h`. Has
-          shape `(N_SIEVE_PRIMES, MAX_PRIME, 2)`. Row $j$ is
-          `sieve_masks(p_j, wheel_modulus)`, each mask split into its low and
-          high $64$ bits.
+          `SIEVE_MASKS[N_SIEVE_PRIMES][MAX_PRIME][N_MASK_WORDS]` in
+          `tables.h`. Has shape `(N_SIEVE_PRIMES, MAX_PRIME, n_periods / 64)`.
+          Row $j$ is `sieve_masks(p_j, wheel_modulus, n_periods)`, each mask
+          split into $64$-bit words, the low ones first.
 
     """
     wheels = [wheel(factors) for factors in sub_wheels]
@@ -499,8 +507,8 @@ def make_tables(
     masks = np.array(
         [
             [
-                (m & (2**64 - 1), m >> 64)
-                for m in sieve_masks(p, wheel_modulus, max(primes))
+                [(m >> (64 * w)) & (2**64 - 1) for w in range(n_periods // 64)]
+                for m in sieve_masks(p, wheel_modulus, n_periods, max(primes))
             ]
             for p in sieve_primes
         ],
@@ -508,7 +516,7 @@ def make_tables(
     )
     tables = {
         "wheel_modulus": np.uint64(wheel_modulus),
-        "block_n_periods": np.uint64(BLOCK_N_PERIODS),
+        "block_n_periods": np.uint64(n_periods),
         "sieve_primes": np.array(sieve_primes, dtype=np.int64),
         "sieve_masks": masks,
     }
@@ -532,11 +540,19 @@ def make_tables(
     default="tables.npz",
     help="Generated tables of the wheels and the sieve (default: tables.npz)",
 )
-def main(output: Path, npz: Path) -> None:
+@click.option(
+    "--block-n-periods",
+    type=int,
+    default=BLOCK_N_PERIODS,
+    help=f"Periods of the wheel per block (default: {BLOCK_N_PERIODS})",
+)
+def main(output: Path, npz: Path, block_n_periods: int) -> None:
     """Generate tables.h and tables.npz for ODD_PRIMES and SUB_WHEELS."""
+    if block_n_periods <= 0 or block_n_periods % 128 != 0:
+        raise click.BadParameter("must be a positive multiple of 128")
     primes = sorted(ODD_PRIMES)
     validate_wheel(primes, SUB_WHEELS)
-    t = make_tables(primes, SUB_WHEELS)
+    t = make_tables(primes, SUB_WHEELS, block_n_periods)
     np.savez(npz, allow_pickle=False, **t)
     output.write_text(header(primes, SUB_WHEELS, t))
 

@@ -1,5 +1,7 @@
 CC := clang
 CC_FLAGS := -O3 -march=native -funroll-loops -std=c99 -Wall
+# e.g. --block-n-periods 1024, see make_tables.py
+MAKE_TABLES_FLAGS :=
 
 NVCC := /usr/local/cuda/bin/nvcc
 NVCC_FLAGS := -O3 -arch=native
@@ -38,7 +40,7 @@ $(OUT)/sieve_gpu.o: sieve_gpu.cu sieve_gpu.h $(OUT)/tables.h
 $(OUT)/tables.h $(OUT)/tables.npz &: make_tables.py
 	@mkdir -p $(OUT)
 	@-rm -f $(OUT)/tables.h $(OUT)/tables.npz
-	uv run make_tables.py --output $(OUT)/tables.h \
+	uv run make_tables.py $(MAKE_TABLES_FLAGS) --output $(OUT)/tables.h \
 		--npz $(OUT)/tables.npz
 
 .PHONY: all lint clean

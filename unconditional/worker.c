@@ -13,8 +13,8 @@
 #error "N_SIEVE_PRIMES is stored in 8 bits in the dataset header"
 #endif
 
-#if BLOCK_N_PERIODS != 128
-#error "scan_large() sieves the periods of a block in two 64-bit words"
+#if BLOCK_N_PERIODS % 128 != 0
+#error "sieve_kernel() loads the masks of a block 128 bits at a time"
 #endif
 
 /**
@@ -43,7 +43,7 @@
  * as desired. Furthermore, r mod p is 64 bits arithmetic, which is
  * comparatively cheaper.
  */
-static uint64_t SIEVE_MASKS_SHIFTED[N_SIEVE_PRIMES][MAX_PRIME][2];
+static uint64_t SIEVE_MASKS_SHIFTED[N_SIEVE_PRIMES][MAX_PRIME][N_MASK_WORDS];
 
 /**
  * @brief Rotate the sieve masks by the phase of the block that starts at base.
@@ -59,7 +59,7 @@ static void shift_sieve_masks(uint128_t base)
         const uint64_t p = PRIMES[N_WHEEL_PRIMES + i];
         const uint64_t b_p = (uint64_t)(base % p); // the phase
         for (uint64_t x = 0; x < p; ++x)
-            for (int w = 0; w < 2; ++w)
+            for (int w = 0; w < N_MASK_WORDS; ++w)
                 SIEVE_MASKS_SHIFTED[i][x][w] = SIEVE_MASKS[i][(x + b_p) % p][w];
     }
 }
@@ -146,9 +146,9 @@ static void check_constructively_large(FILE *f, uint128_t d)
  *        sieve, one per set bit of bits: bit k of bits[w] is the candidate
  *        64 w + k.
  */
-static void check_sieve_survivors(FILE *f, uint64_t block, uint64_t r, const uint64_t bits[2])
+static void check_sieve_survivors(FILE *f, uint64_t block, uint64_t r, const uint64_t bits[N_MASK_WORDS])
 {
-    for (int w = 0; w < 2; ++w)
+    for (int w = 0; w < N_MASK_WORDS; ++w)
     {
         const uint128_t d = (uint128_t)block * BLOCK_SIZE + r + (uint128_t)(64 * w) * WHEEL_MODULUS;
         uint64_t word = bits[w];
@@ -183,11 +183,11 @@ static void scan_small(FILE *f, uint64_t d_start, uint64_t d_end)
  *
  * Only visits the d that the wheels cannot rule out (any other d has a type A
  * witness at 2 or at a wheel prime, or is type F_q, see make_tables.py). For
- * each residue r of the combined wheel, the GPU sieves the 128 candidates
- * base + r + k WHEEL_MODULUS of the block at once, see sieve_gpu.cu, and the
- * survivors are decided here with check_constructively_large(), in the order
- * of the residues in the loops over the lifted suspicious residues (see
- * tables.h). The GPU only sees the r < WHEEL_MODULUS, and only the survivors
+ * each residue r of the combined wheel, the GPU sieves the BLOCK_N_PERIODS
+ * candidates base + r + k WHEEL_MODULUS of the block at once, see
+ * sieve_gpu.cu, and the survivors are decided here with
+ * check_constructively_large(), in the order of the residues in the loops over
+ * the lifted suspicious residues (see tables.h). The GPU only sees the r < WHEEL_MODULUS, and only the survivors
  * are computed in 128 bits.
  *
  * In block 0, the d < LARGE_D_MIN are left to scan_small(): since
