@@ -1,4 +1,4 @@
-# Unconditional search
+# Exhaustive search
 
 Brute-force search for negative fully symmetric discriminants (FSDs), see the
 [root README](../README.md): every $D$ up to a given bound is checked, and gets

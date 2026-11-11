@@ -19,16 +19,16 @@ others, or checks that there are none up to a given bound.
 
 - `lib/`: code shared by the searches, e.g. `forms.{c,h}` (binary quadratic
   forms and the type $\mathbf{A}$ and $\mathbf{E}$ witness searches).
-- `unconditional/`: the unconditional brute-force search: the worker, its GPU
+- `exhaustive/`: the exhaustive (brute-force) search: the worker, its GPU
   sieve, its tables, the viewer, the orchestrator and their `Makefile`. See
-  [its README](unconditional/README.md).
+  [its README](exhaustive/README.md).
 
 The Python dependencies (`pyproject.toml`, `uv.lock`) are shared, at the root.
 
 ## Installation
 
 You will need an NVIDIA GPU installed, along with `clang` and `nvcc` (which the
-`unconditional/Makefile` expects in `/usr/local/cuda`). You will also need
+`exhaustive/Makefile` expects in `/usr/local/cuda`). You will also need
 [`uv`](https://docs.astral.sh/uv) to execute the Python scripts during
 compilation and search.
 
