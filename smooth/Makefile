@@ -9,7 +9,7 @@ OUT := out
 SRCS := main.c matrix.c primes.c
 HDRS := constants.h matrix.h primes.h
 
-all: $(OUT)/smooth
+all: $(OUT)/worker
 
 clean:
 	-rm -rf $(OUT)
@@ -17,7 +17,7 @@ clean:
 lint:
 	clang-format --style=Microsoft -i *.c *.h
 
-$(OUT)/smooth: $(SRCS) $(HDRS) $(M4RI_LIB)
+$(OUT)/worker: $(SRCS) $(HDRS) $(M4RI_LIB)
 	@mkdir -p $(OUT)
 	$(CC) $(CC_FLAGS) $(CFLAGS) -I$(M4RI) $(SRCS) $(M4RI_LIB) -lm -o $@
 

@@ -3,12 +3,9 @@
 ## M4RI
 
 The linear algebra over $\mathbb{F}_2$ is done by
-[M4RI](https://github.com/malb/m4ri), built with OpenMP from a local clone in
-`smooth/m4ri` (ignored by git) and linked statically: nothing is installed
-system-wide.
-
-You will need Autoconf, Automake and GNU Libtool to generate the build
-machinery, and a C compiler with OpenMP:
+[M4RI](https://github.com/malb/m4ri), linked statically. You will need Autoconf,
+Automake and GNU Libtool to generate the build machinery, and a C compiler with
+OpenMP:
 
 ```sh
 sudo apt install autoconf automake libtool
@@ -23,23 +20,10 @@ git checkout 20260122
 autoreconf --install
 ./configure --enable-openmp
 make -j"$(nproc)"
-make -j"$(nproc)" check
+make -j"$(nproc)" check  # optional
 ```
-
-`./configure` should report
-`checking for OpenMP flag of C compiler... -fopenmp`. The build produces the
-static library `m4ri/.libs/libm4ri.a`, and the headers in `m4ri/m4ri/`
-(including the generated `m4ri_config.h`). A program includes `<m4ri/m4ri.h>`
-and is linked with
-
-```sh
-gcc -fopenmp -Im4ri program.c m4ri/.libs/libm4ri.a -lm
-```
-
-The programs of `smooth/` are compiled with GCC, like M4RI, so that both use
-GNU's OpenMP runtime `libgomp`.
 
 ## Compilation
 
-Once M4RI is built, run `make` from `smooth/`: it creates the program
-`out/smooth`. The parameters `N_PRIMES` and `K_MAX` are in `constants.h`.
+Once M4RI is built, run `make` from `smooth/`. It creates the program
+`out/worker`. The parameters `N_PRIMES` and `K_MAX` are in `constants.h`.
