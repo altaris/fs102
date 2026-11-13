@@ -45,19 +45,21 @@ mzd_t *build_a(const uint32_t *primes, rci_t k, rci_t l)
     return a;
 }
 
-int has_solution(mzd_t *a)
+int has_solution(const mzd_t *a)
 {
     mzd_t *ones = mzd_init(a->nrows, 1);
     for (rci_t j = 0; j < a->nrows; ++j)
         mzd_write_bit(ones, j, 0, 1);
-    mzd_t *a1 = mzd_concat(NULL, a, ones); // [A; 1]
+    mzd_t *a1 = mzd_concat(NULL, a, ones); // [A | 1]
     mzd_free(ones);
 
-    const rci_t rank_a = mzd_echelonize(a, 0);
-    const rci_t rank_a1 = mzd_echelonize(a1, 0);
+    const rci_t rank = mzd_echelonize(a1, 0);
+    int solvable = 0;
+    for (rci_t i = 0; i < a->ncols && !solvable; ++i)
+        solvable = mzd_read_bit(a1, rank - 1, i);
     mzd_free(a1);
 
-    return rank_a == rank_a1;
+    return solvable;
 }
 
 int has_solution_kl(const uint32_t *primes, rci_t k, rci_t l)

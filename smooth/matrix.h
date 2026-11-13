@@ -16,11 +16,10 @@ mzd_t *build_a(const uint32_t *primes, rci_t k, rci_t l);
 /**
  * @brief Return whether the system A x = 1 has a solution x over F_2.
  *
- * This is the case if and only if rank(A) = rank([A; 1]).
- *
- * @warning A is replaced by a row echelon form.
+ * This is the case if and only if the last column of [A | 1] is not a pivot
+ * column of its row echelon form.
  */
-int has_solution(mzd_t *a);
+int has_solution(const mzd_t *a);
 
 /** @brief Return whether the system A_{K,L} x = 1 has a solution. */
 int has_solution_kl(const uint32_t *primes, rci_t k, rci_t l);
