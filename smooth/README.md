@@ -19,7 +19,7 @@ Then, from `smooth/`:
 ```sh
 git clone https://github.com/malb/m4ri.git
 cd m4ri
-git checkout release-20240729
+git checkout 20260122
 autoreconf --install
 ./configure --enable-openmp
 make -j"$(nproc)"
