@@ -29,7 +29,8 @@ static void log_bound(const uint32_t *primes, rci_t k, rci_t l)
  * @brief Return an L <= L_max such that the system A_{K,L} x = 1 has no
  *        solution, or 0 if there is none.
  *
- * With minimize_l, returns the smallest such L. It is found by binary search.
+ * The L tried are 1, 2, 4, 8, ..., then L_max. With minimize_l, the smallest
+ * such L is then found by binary search.
  *
  * @param primes The odd primes p_1 = 3, p_2 = 5, .... There must be at least
  *               K + L_max of them.
@@ -42,9 +43,8 @@ static rci_t check_smoothness_bound(const uint32_t *primes, rci_t k, rci_t l_max
 
     rci_t l_low = 0;
     rci_t l_high = 0;
-    for (rci_t e = 4;; e *= 2)
+    for (rci_t l = 1;; l = MIN(2 * l, l_max))
     {
-        const rci_t l = k + 1 + e < l_max ? k + 1 + e : l_max;
         if (!has_solution_kl(primes, k, l))
         {
             l_high = l;
@@ -90,7 +90,7 @@ static rci_t check_smoothness_bound(const uint32_t *primes, rci_t k, rci_t l_max
  */
 static bound_t find_smoothness_bound(const uint32_t *primes, rci_t n_primes, rci_t k_max)
 {
-    rci_t k_high = k_max < n_primes - 1 ? k_max : n_primes - 1;
+    rci_t k_high = MIN(k_max, n_primes - 1);
     if (k_high < 1)
         return (bound_t){0, 0};
 
