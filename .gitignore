@@ -296,6 +296,3 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
-
-# Not the Python lib/ above, but the C code shared by the searches
-!/lib/

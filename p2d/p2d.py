@@ -32,7 +32,7 @@ r"""The primes $p$ of $D = p^2 D_0$."""
 def witness(d: int) -> tuple[int, int, int] | None:
     r"""Return a witness of $D$, by exhaustive search.
 
-    As `has_type_e_witness` in `lib/forms.c`: the first $(a, b, c)$ with
+    As `has_type_e_witness` in `exhaustive/forms.c`: the first $(a, b, c)$ with
     $2 \leq a$, $3 a^2 < D$ (so $a$ is the smallest coefficient of a reduced
     form), $0 < b < a < c$, $b^2 + D = 4 a c$ and $\gcd(a, b, c) = 1$, in
     increasing order of $a$, then $b$.

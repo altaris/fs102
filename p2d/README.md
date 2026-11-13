@@ -26,8 +26,8 @@ which is one of
 
 A witness is a form with $b^2 - 4ac = -D$, $0 < b < a < c$ and
 $\gcd(a, b, c) = 1$. It is found by exhaustive search, as in
-`has_type_e_witness` of `lib/forms.c`: the first one in increasing order of $a$,
-then $b$.
+`has_type_e_witness` of `exhaustive/forms.c`: the first one in increasing order
+of $a$, then $b$.
 
 Of the $404$ pairs, $37$ give a known FSD, the other $367$ a witness: see
 `result.txt`, the output of `uv run p2d.py result.txt`.

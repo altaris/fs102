@@ -17,10 +17,10 @@ others, or checks that there are none up to a given bound.
 
 ## Repository layout
 
-- `lib/`: code shared by the searches, e.g. `forms.{c,h}` (binary quadratic
-  forms and the type $\mathbf{A}$ and $\mathbf{E}$ witness searches).
 - `exhaustive/`: the exhaustive (brute-force) search: the worker, its GPU
-  sieve, its tables, the viewer, the orchestrator and their `Makefile`. See
+  sieve, its tables, `forms.{c,h}` (binary quadratic forms and the type
+  $\mathbf{A}$ and $\mathbf{E}$ witness searches), the viewer, the orchestrator
+  and their `Makefile`. See
   [its README](exhaustive/README.md).
 - `smooth/`: the smooth search, which proves that no new FSD has a $p_K$-smooth
   fundamental part, for $K$ as large as possible, by linear algebra over
