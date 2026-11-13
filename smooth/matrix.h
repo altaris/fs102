@@ -1,0 +1,28 @@
+#ifndef MATRIX_H
+#define MATRIX_H
+
+#include <stdint.h>
+
+#include <m4ri/m4ri.h>
+
+/**
+ * @brief Return the (L + 1) x (K + 2) matrix A = A_{K,L} of the notes, in a new
+ *        matrix to be freed by the caller with mzd_free.
+ * @param primes The odd primes p_1 = 3, p_2 = 5, ..., at least K + L of them.
+ * @param k The number K >= 1 of smooth primes.
+ */
+mzd_t *build_a(const uint32_t *primes, rci_t k, rci_t l);
+
+/**
+ * @brief Return whether the system A x = 1 has a solution x over F_2.
+ *
+ * This is the case if and only if rank(A) = rank([A; 1]).
+ *
+ * @warning A is replaced by a row echelon form.
+ */
+int has_solution(mzd_t *a);
+
+/** @brief Return whether the system A_{K,L} x = 1 has a solution. */
+int has_solution_kl(const uint32_t *primes, rci_t k, rci_t l);
+
+#endif

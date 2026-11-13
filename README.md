@@ -22,6 +22,13 @@ others, or checks that there are none up to a given bound.
 - `exhaustive/`: the exhaustive (brute-force) search: the worker, its GPU
   sieve, its tables, the viewer, the orchestrator and their `Makefile`. See
   [its README](exhaustive/README.md).
+- `smooth/`: the smooth search, which proves that no new FSD has a $p_K$-smooth
+  fundamental part, for $K$ as large as possible, by linear algebra over
+  $\mathbb{F}_2$ with [M4RI](https://github.com/malb/m4ri). See
+  [its README](smooth/README.md).
+- `p2d/`: checks the discriminants $p^2 D_0$, for the known FSDs $-D_0$ and
+  primes $p \leq 7$, needed to reduce to fundamental discriminants. See
+  [its README](p2d/README.md).
 
 The Python dependencies (`pyproject.toml`, `uv.lock`) are shared, at the root.
 
@@ -36,3 +43,6 @@ compilation and search.
 sudo apt install clang cuda-toolkit
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
+
+The smooth search needs no GPU, but GCC and a local build of M4RI: see
+[`smooth/README.md`](smooth/README.md).
