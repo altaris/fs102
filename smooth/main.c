@@ -1,10 +1,10 @@
+#include <limits.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
 
-#include "constants.h"
 #include "matrix.h"
 #include "primes.h"
 
@@ -138,12 +138,36 @@ static bound_t find_smoothness_bound(const uint32_t *primes, rci_t n_primes, rci
     return bound;
 }
 
-int main(void)
+/** @brief Print the usage and exit. */
+static void usage(void)
 {
-    log_printf("start n_primes=%d k_max=%d\n", N_PRIMES, K_MAX);
-    uint32_t *primes = init_primes(N_PRIMES);
+    fprintf(stderr, "usage: worker N_PRIMES K_MAX, with 1 <= K_MAX < N_PRIMES\n");
+    exit(1);
+}
+
+/** @brief Parse a positive int, or exit with the usage. */
+static rci_t parse_positive_int(const char *arg)
+{
+    char *end;
+    const long value = strtol(arg, &end, 10);
+    if (*arg == '\0' || *end != '\0' || value < 1 || value > INT_MAX)
+        usage();
+    return (rci_t)value;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc != 3)
+        usage();
+    const rci_t n_primes = parse_positive_int(argv[1]);
+    const rci_t k_max = parse_positive_int(argv[2]);
+    if (k_max >= n_primes)
+        usage();
+
+    log_printf("start n_primes=%d k_max=%d\n", n_primes, k_max);
+    uint32_t *primes = init_primes(n_primes);
     log_printf("initialized prime table\n");
-    const bound_t bound = find_smoothness_bound(primes, N_PRIMES, K_MAX);
+    const bound_t bound = find_smoothness_bound(primes, n_primes, k_max);
     if (bound.k == 0)
         log_printf("no smoothness bound found\n");
     free(primes);

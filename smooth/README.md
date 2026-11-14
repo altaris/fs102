@@ -26,4 +26,9 @@ make -j"$(nproc)" check  # optional
 ## Compilation
 
 Once M4RI is built, run `make` from `smooth/`. It creates the program
-`out/worker`. The parameters `N_PRIMES` and `K_MAX` are in `constants.h`.
+`out/worker`, which takes the number of primes `N_PRIMES` (the bound on
+$K + L$) and the largest $K$ to try `K_MAX`, e.g.
+
+```sh
+out/worker 1000000 100000
+```

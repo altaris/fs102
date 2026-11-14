@@ -7,7 +7,7 @@ M4RI_LIB := $(M4RI)/.libs/libm4ri.a
 OUT := out
 
 SRCS := main.c matrix.c primes.c
-HDRS := constants.h matrix.h primes.h
+HDRS := matrix.h primes.h
 
 all: $(OUT)/worker
 
