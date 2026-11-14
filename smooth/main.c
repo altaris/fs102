@@ -1,6 +1,8 @@
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 
 #include "constants.h"
 #include "matrix.h"
@@ -12,17 +14,31 @@ typedef struct
     rci_t l;
 } bound_t;
 
+/** @brief As printf, but prefixed with a timestamp and flushed. */
+static void log_printf(const char *format, ...)
+{
+    const time_t now = time(NULL);
+    char timestamp[20]; // YYYY-MM-DD HH:MM:SS
+    strftime(timestamp, sizeof(timestamp), "%Y-%m-%d %H:%M:%S", localtime(&now));
+    printf("%s ", timestamp);
+
+    va_list args;
+    va_start(args, format);
+    vprintf(format, args);
+    va_end(args);
+    fflush(stdout);
+}
+
 /** @brief Log the bound (K, L), or that K failed if L = 0. */
 static void log_bound(const uint32_t *primes, rci_t k, rci_t l)
 {
     if (l > 0)
     {
         const long double d_min = 4 * (long double)primes[k + l - 1] * primes[k + l - 1];
-        printf("k=%d l=%d p_k=%u d_min=%.0Lf\n", k, l, primes[k - 1], d_min);
+        log_printf("k=%d l=%d p_k=%u d_min=%.0Lf\n", k, l, primes[k - 1], d_min);
     }
     else
-        printf("k=%d failed\n", k);
-    fflush(stdout);
+        log_printf("k=%d failed\n", k);
 }
 
 /**
@@ -124,10 +140,13 @@ static bound_t find_smoothness_bound(const uint32_t *primes, rci_t n_primes, rci
 
 int main(void)
 {
+    log_printf("start n_primes=%d k_max=%d\n", N_PRIMES, K_MAX);
     uint32_t *primes = init_primes(N_PRIMES);
+    log_printf("initialized prime table\n");
     const bound_t bound = find_smoothness_bound(primes, N_PRIMES, K_MAX);
     if (bound.k == 0)
-        printf("No smoothness bound found\n");
+        log_printf("no smoothness bound found\n");
     free(primes);
+    log_printf("done\n");
     return 0;
 }
