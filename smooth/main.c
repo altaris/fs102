@@ -62,9 +62,9 @@ static rci_t find_offset(const uint32_t *primes, rci_t k, rci_t l_max, int minim
 }
 
 /**
- * @brief Return the largest K <= K_max such that the system A_{K,L} x = 1 has
- *        no solution for some L <= n_primes - K, with the smallest such L, or
- *        (0, 0) if there is no such K.
+ * @brief Return the largest K in [K_min, K_max] such that the system
+ *        A_{K,L} x = 1 has no solution for some L <= n_primes - K, with the
+ *        smallest such L, or (0, 0) if there is no such K.
  *
  * Then there are no p_K-smooth fundamental new FSDs with D > 4 p_{K+L}^2.
  *
@@ -76,12 +76,13 @@ static rci_t find_offset(const uint32_t *primes, rci_t k, rci_t l_max, int minim
  *
  * @param primes The odd primes p_1 = 3, p_2 = 5, ..., at least n_primes of them.
  * @param n_primes The bound on K + L.
+ * @param k_min The smallest K >= 1 to try.
  * @param k_max The largest K to try, which bounds the size of the matrices.
  */
-static bound_t find_smoothness_bound(const uint32_t *primes, rci_t n_primes, rci_t k_max)
+static bound_t find_smoothness_bound(const uint32_t *primes, rci_t n_primes, rci_t k_min, rci_t k_max)
 {
     rci_t k_high = MIN(k_max, n_primes - 1);
-    if (k_high < 1)
+    if (k_high < k_min)
         return (bound_t){0, 0};
 
     const rci_t l = find_offset(primes, k_high, n_primes - k_high, 1);
@@ -89,11 +90,11 @@ static bound_t find_smoothness_bound(const uint32_t *primes, rci_t n_primes, rci
     if (l > 0)
         return (bound_t){k_high, l};
 
-    bound_t bound = {0, 0};
+    bound_t bound = {k_min - 1, 0};
     while (k_high - bound.k > 1)
     {
         // Loop invariants:
-        // 1. bound.k = 0 or is a smoothness bound with L = bound.l;
+        // 1. bound.k = K_min - 1 or is a smoothness bound with L = bound.l;
         // 2. k_high is not a smoothness bound
         const rci_t k = bound.k + (k_high - bound.k) / 2;
         const rci_t l = find_offset(primes, k, n_primes - k, 0);
@@ -104,11 +105,12 @@ static bound_t find_smoothness_bound(const uint32_t *primes, rci_t n_primes, rci
             k_high = k;
     }
 
-    if (bound.k > 0) // Redo the check but this time minimize L
-    {
-        bound.l = find_offset(primes, bound.k, bound.l, 1);
-        log_bound(primes, bound.k, bound.l);
-    }
+    if (bound.k < k_min)
+        return (bound_t){0, 0};
+
+    // Redo the check but this time minimize L
+    bound.l = find_offset(primes, bound.k, bound.l, 1);
+    log_bound(primes, bound.k, bound.l);
 
     return bound;
 }
@@ -116,7 +118,7 @@ static bound_t find_smoothness_bound(const uint32_t *primes, rci_t n_primes, rci
 /** @brief Print the usage and exit. */
 static void usage(void)
 {
-    fprintf(stderr, "usage: worker N_PRIMES K_MAX, with 1 <= K_MAX < N_PRIMES\n");
+    fprintf(stderr, "usage: worker N_PRIMES K_MIN K_MAX, with 1 <= K_MIN <= K_MAX < N_PRIMES\n");
     exit(1);
 }
 
@@ -132,19 +134,20 @@ static rci_t parse_positive_int(const char *arg)
 
 int main(int argc, char **argv)
 {
-    if (argc != 3)
+    if (argc != 4)
         usage();
     const rci_t n_primes = parse_positive_int(argv[1]);
-    const rci_t k_max = parse_positive_int(argv[2]);
-    if (k_max >= n_primes)
+    const rci_t k_min = parse_positive_int(argv[2]);
+    const rci_t k_max = parse_positive_int(argv[3]);
+    if (k_min > k_max || k_max >= n_primes)
         usage();
-    log_printf("n_primes=%d k_max=%d\n", n_primes, k_max);
+    log_printf("n_primes=%d k_min=%d k_max=%d\n", n_primes, k_min, k_max);
 
     log_printf("initializing prime table\n");
     uint32_t *primes = init_primes(n_primes);
 
     log_printf("starting search\n");
-    const bound_t bound = find_smoothness_bound(primes, n_primes, k_max);
+    const bound_t bound = find_smoothness_bound(primes, n_primes, k_min, k_max);
     if (bound.k == 0)
         log_printf("no smoothness bound found\n");
 

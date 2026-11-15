@@ -27,8 +27,8 @@ make -j"$(nproc)" check  # optional
 
 Once M4RI is built, run `make` from `smooth/`. It creates the program
 `out/worker`, which takes the number of primes `N_PRIMES` (the bound on
-$K + L$) and the largest $K$ to try `K_MAX`, e.g.
+$K + L$), and the smallest and largest $K$ to try, `K_MIN` and `K_MAX`, e.g.
 
 ```sh
-out/worker 1000000 100000
+out/worker 1000000 1 100000
 ```
