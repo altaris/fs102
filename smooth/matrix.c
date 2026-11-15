@@ -1,5 +1,6 @@
 #include "matrix.h"
 
+#include <omp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -7,12 +8,11 @@
 mzd_t *build_a(const uint32_t *primes, rci_t k, rci_t l)
 {
     mzd_t *a = mzd_init(l + 1, k + 2); // all 0's at init
-
-    // The cols. of the smooth primes p_i: r(q_j)_i = [(q_j / p_i) = -1]. The
-    // threads fill blocks of m4ri_radix = 64 cols., i.e. one word per row, so
-    // that no two threads write to the same word.
     const rci_t n_blocks = (k + m4ri_radix - 1) / m4ri_radix;
-#pragma omp parallel
+
+    // WARNING: uses as many threads as possible, doesn't honor the
+    // env. var OMP_NUM_THREADS
+#pragma omp parallel num_threads(omp_get_num_procs())
     {
         uint8_t *is_nz_square_mod_p = malloc(primes[k - 1]); // see below
         if (is_nz_square_mod_p == NULL)
