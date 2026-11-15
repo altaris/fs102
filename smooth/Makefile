@@ -6,8 +6,8 @@ M4RI_LIB := $(M4RI)/.libs/libm4ri.a
 
 OUT := out
 
-SRCS := main.c matrix.c primes.c
-HDRS := matrix.h primes.h
+SRCS := log.c main.c matrix.c primes.c
+HDRS := log.h matrix.h primes.h
 
 all: $(OUT)/worker
 

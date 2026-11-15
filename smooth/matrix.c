@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "log.h"
+
 mzd_t *build_a(const uint32_t *primes, rci_t k, rci_t l)
 {
     mzd_t *a = mzd_init(l + 1, k + 2); // all 0's at init
@@ -73,8 +75,11 @@ int has_solution(const mzd_t *a)
 
 int has_solution_kl(const uint32_t *primes, rci_t k, rci_t l)
 {
+    log_printf("[k=%d l=%d] building A\n", k, l);
     mzd_t *a = build_a(primes, k, l);
+    log_printf("[k=%d l=%d] testing solvability\n", k, l);
     const int solvable = has_solution(a);
+    log_printf("[k=%d l=%d] %s\n", k, l, solvable ? "solvable" : "not solvable");
     mzd_free(a);
     return solvable;
 }

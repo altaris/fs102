@@ -1,10 +1,9 @@
 #include <limits.h>
-#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <time.h>
 
+#include "log.h"
 #include "matrix.h"
 #include "primes.h"
 
@@ -14,53 +13,28 @@ typedef struct
     rci_t l;
 } bound_t;
 
-/** @brief As printf, but prefixed with a timestamp and flushed. */
-static void log_printf(const char *format, ...)
-{
-    const time_t now = time(NULL);
-    char timestamp[20]; // YYYY-MM-DD HH:MM:SS
-    strftime(timestamp, sizeof(timestamp), "%Y-%m-%d %H:%M:%S", localtime(&now));
-    printf("%s ", timestamp);
-
-    va_list args;
-    va_start(args, format);
-    vprintf(format, args);
-    va_end(args);
-    fflush(stdout);
-}
-
-/** @brief Log the bound (K, L), or that K failed if L = 0. */
-static void log_bound(const uint32_t *primes, rci_t k, rci_t l)
-{
-    if (l > 0)
-    {
-        const long double d_min = 4 * (long double)primes[k + l - 1] * primes[k + l - 1];
-        log_printf("k=%d l=%d p_k=%u d_min=%.0Lf\n", k, l, primes[k - 1], d_min);
-    }
-    else
-        log_printf("k=%d failed\n", k);
-}
-
 /**
- * @brief Return an L <= L_max such that the system A_{K,L} x = 1 has no
- *        solution, or 0 if there is none.
+ * @brief Return an offset L <= L_max, i.e. the number of primes q_j = p_{K+j}
+ *        past p_K, such that the system A_{K,L} x = 1 has no solution, or 0 if
+ *        there is none.
  *
- * The L tried are 1, 2, 4, 8, ..., then L_max. With minimize_l, the smallest
- * such L is then found by binary search.
+ * The L tried are K + 2, K + 4, K + 8, ..., then L_max. With minimize_l, the
+ * smallest such L is then found by binary search.
  *
  * @param primes The odd primes p_1 = 3, p_2 = 5, .... There must be at least
  *               K + L_max of them.
  * @param k The number K >= 1 of smooth primes.
  */
-static rci_t check_smoothness_bound(const uint32_t *primes, rci_t k, rci_t l_max, int minimize_l)
+static rci_t find_offset(const uint32_t *primes, rci_t k, rci_t l_max, int minimize_l)
 {
     if (l_max < 1)
         return 0;
 
     rci_t l_low = 0;
     rci_t l_high = 0;
-    for (rci_t l = 1;; l = MIN(2 * l, l_max))
+    for (rci_t e = 2;; e *= 2)
     {
+        const rci_t l = MIN(k + e, l_max);
         if (!has_solution_kl(primes, k, l))
         {
             l_high = l;
@@ -110,7 +84,7 @@ static bound_t find_smoothness_bound(const uint32_t *primes, rci_t n_primes, rci
     if (k_high < 1)
         return (bound_t){0, 0};
 
-    const rci_t l = check_smoothness_bound(primes, k_high, n_primes - k_high, 1);
+    const rci_t l = find_offset(primes, k_high, n_primes - k_high, 1);
     log_bound(primes, k_high, l);
     if (l > 0)
         return (bound_t){k_high, l};
@@ -122,7 +96,8 @@ static bound_t find_smoothness_bound(const uint32_t *primes, rci_t n_primes, rci
         // 1. bound.k = 0 or is a smoothness bound with L = bound.l;
         // 2. k_high is not a smoothness bound
         const rci_t k = bound.k + (k_high - bound.k) / 2;
-        const rci_t l = check_smoothness_bound(primes, k, n_primes - k, 0);
+        const rci_t l = find_offset(primes, k, n_primes - k, 0);
+        log_bound(primes, k, l);
         if (l > 0)
             bound = (bound_t){k, l};
         else
@@ -131,7 +106,7 @@ static bound_t find_smoothness_bound(const uint32_t *primes, rci_t n_primes, rci
 
     if (bound.k > 0) // Redo the check but this time minimize L
     {
-        bound.l = check_smoothness_bound(primes, bound.k, bound.l, 1);
+        bound.l = find_offset(primes, bound.k, bound.l, 1);
         log_bound(primes, bound.k, bound.l);
     }
 
@@ -163,13 +138,16 @@ int main(int argc, char **argv)
     const rci_t k_max = parse_positive_int(argv[2]);
     if (k_max >= n_primes)
         usage();
+    log_printf("n_primes=%d k_max=%d\n", n_primes, k_max);
 
-    log_printf("start n_primes=%d k_max=%d\n", n_primes, k_max);
+    log_printf("initializing prime table\n");
     uint32_t *primes = init_primes(n_primes);
-    log_printf("initialized prime table\n");
+
+    log_printf("starting search\n");
     const bound_t bound = find_smoothness_bound(primes, n_primes, k_max);
     if (bound.k == 0)
         log_printf("no smoothness bound found\n");
+
     free(primes);
     log_printf("done\n");
     return 0;
