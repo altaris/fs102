@@ -16,6 +16,7 @@ clean:
 
 lint:
 	clang-format --style=Microsoft -i *.c *.h
+	uvx ruff check --fix *.py
 
 $(OUT)/worker: $(SRCS) $(HDRS) $(M4RI_LIB)
 	@mkdir -p $(OUT)
