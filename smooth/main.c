@@ -14,25 +14,37 @@ typedef struct
 } bound_t;
 
 /**
- * @brief Return an offset L <= L_max, i.e. the number of primes q_j = p_{K+j}
- *        past p_K, such that the system A_{K,L} x = 1 has no solution, or 0 if
- *        there is none.
- *
- * The L tried are K + 2, K + 4, K + 8, ..., then L_max. With minimize_l, the
- * smallest such L is then found by binary search.
+ * @brief Return the smallest offset of K in (L_low, L_high] by binary search,
+ *        given that L_low is not an offset and L_high is.
+ */
+static rci_t minimize_offset(const uint32_t *primes, rci_t k, rci_t l_low, rci_t l_high)
+{
+    while (l_high - l_low > 1)
+    {
+        const rci_t l = l_low + (l_high - l_low) / 2;
+        if (has_solution_kl(primes, k, l))
+            l_low = l;
+        else
+            l_high = l;
+    }
+    return l_high;
+}
+
+/**
+ * @brief Return an offset L <= L_max of K, or 0 if there is none.
  *
  * @param primes The odd primes p_1 = 3, p_2 = 5, .... There must be at least
  *               K + L_max of them.
  * @param k The number K >= 1 of smooth primes.
  */
-static rci_t find_offset(const uint32_t *primes, rci_t k, rci_t l_max, int minimize_l)
+__attribute__((unused)) static rci_t find_offset_naive(const uint32_t *primes, rci_t k, rci_t l_max, int minimize_l)
 {
     if (l_max < 1)
         return 0;
 
     rci_t l_low = 0;
     rci_t l_high = 0;
-    for (rci_t e = 2;; e *= 2)
+    for (rci_t e = 4;; e *= 2)
     {
         const rci_t l = MIN(k + e, l_max);
         if (!has_solution_kl(primes, k, l))
@@ -47,18 +59,58 @@ static rci_t find_offset(const uint32_t *primes, rci_t k, rci_t l_max, int minim
     if (!minimize_l)
         return l_high;
 
-    while (l_high - l_low > 1)
+    return minimize_offset(primes, k, l_low, l_high);
+}
+
+/**
+ * @brief Return an offset L <= L_max of K, or 0 if there is none.
+ *
+ * @param primes The odd primes p_1 = 3, p_2 = 5, .... There must be at least
+ *               K + L_max of them.
+ * @param k The number K >= 1 of smooth primes.
+ */
+static rci_t find_offset_prior(const uint32_t *primes, rci_t k, rci_t l_max, int minimize_l)
+{
+    if (l_max < 1)
+        return 0;
+
+    const rci_t g = MIN(k + 2, l_max);
+    rci_t l_low;
+    rci_t l_high;
+    if (has_solution_kl(primes, k, g)) // g is not an offset
     {
-        // Loop invariants:
-        // 1. A_{K,L_low} x = 1 has a solution,
-        // 2. A_{K,L_high} x = 1 doesn't
-        const rci_t l = l_low + (l_high - l_low) / 2;
-        if (has_solution_kl(primes, k, l))
-            l_low = l;
-        else
-            l_high = l;
+        l_low = g;
+        l_high = 0; // none found yet
+        for (rci_t delta = 1; l_high == 0; delta *= 2)
+        {
+            if (l_low == l_max)
+                return 0;
+            const rci_t l = MIN(g + delta, l_max);
+            if (has_solution_kl(primes, k, l))
+                l_low = l;
+            else
+                l_high = l;
+        }
+        if (!minimize_l)
+            return l_high;
     }
-    return l_high;
+    else // g is an offset
+    {
+        if (!minimize_l)
+            return g;
+        l_high = g;
+        l_low = -1; // sentinel value: no non-offsets found yet
+        for (rci_t delta = 1; l_low == -1; delta *= 2)
+        {
+            const rci_t l = MAX(g - delta, 0);
+            if (l == 0 || has_solution_kl(primes, k, l))
+                l_low = l;
+            else
+                l_high = l;
+        }
+    }
+
+    return minimize_offset(primes, k, l_low, l_high);
 }
 
 /**
@@ -67,12 +119,6 @@ static rci_t find_offset(const uint32_t *primes, rci_t k, rci_t l_max, int minim
  *        smallest such L, or (0, 0) if there is no such K.
  *
  * Then there are no p_K-smooth fundamental new FSDs with D > 4 p_{K+L}^2.
- *
- * The binary search on K is exact since the property is monotone in K: if
- * A_{K+1,L} x = 1 has no solution, then neither has A_{K,L+1} x = 1. Indeed,
- * a solution x of the latter, extended with x_{K+1} = 0, would solve the
- * former: its rows are those of the latter except r(p_{K+1}), with one more
- * column for p_{K+1}. And L + 1 <= n_primes - K if L <= n_primes - (K + 1).
  *
  * @param primes The odd primes p_1 = 3, p_2 = 5, ..., at least n_primes of them.
  * @param n_primes The bound on K + L.
@@ -85,7 +131,7 @@ static bound_t find_smoothness_bound(const uint32_t *primes, rci_t n_primes, rci
     if (k_high < k_min)
         return (bound_t){0, 0};
 
-    const rci_t l = find_offset(primes, k_high, n_primes - k_high, 1);
+    const rci_t l = find_offset_prior(primes, k_high, n_primes - k_high, 1);
     log_bound(primes, k_high, l);
     if (l > 0)
         return (bound_t){k_high, l};
@@ -97,7 +143,7 @@ static bound_t find_smoothness_bound(const uint32_t *primes, rci_t n_primes, rci
         // 1. bound.k = K_min - 1 or is a smoothness bound with L = bound.l;
         // 2. k_high is not a smoothness bound
         const rci_t k = bound.k + (k_high - bound.k) / 2;
-        const rci_t l = find_offset(primes, k, n_primes - k, 0);
+        const rci_t l = find_offset_prior(primes, k, n_primes - k, 0);
         log_bound(primes, k, l);
         if (l > 0)
             bound = (bound_t){k, l};
@@ -109,7 +155,7 @@ static bound_t find_smoothness_bound(const uint32_t *primes, rci_t n_primes, rci
         return (bound_t){0, 0};
 
     // Redo the check but this time minimize L
-    bound.l = find_offset(primes, bound.k, bound.l, 1);
+    bound.l = find_offset_prior(primes, bound.k, bound.l, 1);
     log_bound(primes, bound.k, bound.l);
 
     return bound;
